@@ -1,7 +1,10 @@
-// Boondock Power: plan the off-grid electrical system for our fifth wheel.
-// One shared list of "items" (rig, devices, system settings, parts, wiring runs) synced through Supabase.
+// Boondock Power: plan the off-grid electrical system for our fifth wheel
+// (2015 Forest River Vengeance Touring Edition 39B12 toy hauler).
+// One shared list of "items" (devices, settings, parts, wiring runs) synced through Supabase.
 'use strict';
 const BP = Object.assign({ env: 'test', backend: 'local', version: '' }, window.BP || {});
+// ?demo opens the test app with sample data kept on this device only (for previews, no sign-in).
+if (new URLSearchParams(location.search).has('demo') && BP.env === 'test') BP.backend = 'local';
 const ENV = BP.env;
 const SB_URL = 'https://zwvgmrutbussrpbjfwmj.supabase.co';
 // Public "anon" key: safe to ship in the page. Row Level Security in the database does the protecting.
@@ -13,6 +16,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2));
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : 0; };
 const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
+const kwh = wh => (wh / 1000).toFixed(wh < 10000 ? 1 : 0) + ' kWh';
+const watts = w => w >= 1000 ? (w / 1000).toFixed(w % 1000 ? 1 : 0) + ' kW' : Math.round(w) + ' W';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { } };
 
@@ -41,22 +46,24 @@ async function loadAll() {
     S.items = new Map((data || []).map(x => [x.id, x]));
     subscribe();
   } else S.items = new Map((lsGet(LOCAL_KEY) || []).map(x => [x.id, x]));
+  if (!byKind('settings').length) await seed();
   S.ready = true; render();
 }
-async function add(kind, title, data = {}) {
-  const it = { id: uid(), env: ENV, kind, title, data, position: Date.now() };
-  S.items.set(it.id, it); render();
-  if (sb) { const { error } = await sb.from('bp_items').insert(it); if (error) toast('Not saved: ' + error.message); } else saveLocal();
-  return it;
+async function addMany(rows) {
+  const its = rows.map((r, i) => ({ id: uid(), env: ENV, kind: r.kind, title: r.title || '', data: r.data || {}, position: Date.now() + i }));
+  its.forEach(it => S.items.set(it.id, it)); render();
+  if (sb) { const { error } = await sb.from('bp_items').insert(its); if (error) toast('Not saved: ' + error.message); } else saveLocal();
+  return its;
 }
+const add = async (kind, title, data = {}) => (await addMany([{ kind, title, data }]))[0];
 async function upd(id, patch) {
   const it = S.items.get(id); if (!it) return;
   const next = { ...it, ...patch, data: { ...it.data, ...(patch.data || {}) } }; S.items.set(id, next); render();
   if (sb) { const { error } = await sb.from('bp_items').update({ title: next.title, data: next.data, position: next.position }).eq('id', id); if (error) toast('Not saved: ' + error.message); } else saveLocal();
 }
-async function del(id) {
-  S.items.delete(id); render();
-  if (sb) { const { error } = await sb.from('bp_items').delete().eq('id', id); if (error) toast('Not deleted: ' + error.message); } else saveLocal();
+async function delMany(ids) {
+  ids.forEach(id => S.items.delete(id)); render();
+  if (sb) { const { error } = await sb.from('bp_items').delete().in('id', ids); if (error) toast('Not deleted: ' + error.message); } else saveLocal();
 }
 let chan = null;
 function subscribe() {
@@ -67,47 +74,222 @@ function subscribe() {
   }).subscribe();
 }
 
-// ---------- the build plan ----------
-const STEPS = [
-  ['App set up', 'Installed on iPhone and iPad, synced through Supabase.'],
-  ['Rig and devices', 'Floor plan, specs, and every device with its watts and hours per day.'],
-  ['Size the system', 'Batteries, solar, charge controller, inverter, shore charger, DC-DC charger.'],
-  ['Wiring diagram', 'Where each part lives in the fifth wheel, wire runs, gauges and fuses.'],
-  ['Cost planner', 'Paste product links, compare planned against what we actually paid.'],
+// ---------- starting data ----------
+// Built-in = came with the fifth wheel. Sample = typical gear for two people working remote; remove or edit freely.
+// Fields: w = running watts each, qty, h = hours on per day (average over a week), duty = % of that time it actually draws
+// (compressors cycle), v = 'ac' (120 V through the inverter) or 'dc' (12 V), peak = counts toward "running at the same time".
+const DEFAULT_LOADS = [
+  ['Living room AC (15,000 BTU)', 'Climate', 'built', { w: 1500, h: 16, duty: 55, v: 'ac', peak: true, note: 'Day while working + overnight. Cycles on and off, so about half the time it is drawing.' }],
+  ['Bedroom AC (15,000 BTU)', 'Climate', 'built', { w: 1500, h: 4, duty: 50, v: 'ac', note: 'Evenings only. Running both ACs off-grid is rarely realistic.' }],
+  ['Residential fridge (20 cu ft)', 'Kitchen', 'built', { w: 150, h: 24, duty: 40, v: 'ac', peak: true }],
+  ['Microwave', 'Kitchen', 'built', { w: 1500, h: 0.25, v: 'ac', peak: true }],
+  ['Electric water heater element', 'Kitchen', 'built', { w: 1440, h: 0, v: 'ac', note: 'Left at 0 hours: use propane for hot water off-grid.' }],
+  ['Furnace blower', 'Climate', 'built', { w: 100, h: 1, duty: 40, v: 'dc', note: 'Mostly a winter load. Propane heats; the fan uses battery.' }],
+  ['LED lights', 'Lights and fans', 'built', { w: 60, h: 5, v: 'dc' }],
+  ['Roof vent fans', 'Lights and fans', 'built', { w: 30, qty: 2, h: 6, v: 'dc' }],
+  ['Water pump', 'Plumbing', 'built', { w: 60, h: 0.5, v: 'dc' }],
+  ['Living room TV (42")', 'Entertainment', 'built', { w: 70, h: 3, v: 'ac' }],
+  ['Bedroom TV (29")', 'Entertainment', 'built', { w: 40, h: 1, v: 'ac' }],
+  ['Garage TV (29")', 'Entertainment', 'built', { w: 40, h: 0.5, v: 'ac' }],
+  ['Garage electric bed lift', 'Garage', 'built', { w: 200, h: 0.05, v: 'dc' }],
+  ['Hydraulic slides and leveling', 'Garage', 'built', { w: 400, h: 0.05, v: 'dc', note: 'Travel days only, a few minutes.' }],
+  ['Always-on standby (detectors, boards, stereo)', 'Plumbing', 'built', { w: 15, h: 24, v: 'dc' }],
+  ['Starlink Standard', 'Work', 'sample', { w: 75, h: 16, v: 'ac', note: 'Averages 75 to 100 W. Turned off overnight.' }],
+  ['Laptops', 'Work', 'sample', { w: 65, qty: 2, h: 9, v: 'ac' }],
+  ['External monitors', 'Work', 'sample', { w: 30, qty: 2, h: 8, v: 'ac' }],
+  ['Phone and tablet charging', 'Work', 'sample', { w: 20, qty: 3, h: 2, v: 'dc' }],
+  ['Coffee maker', 'Kitchen', 'sample', { w: 1000, h: 0.2, v: 'ac' }],
+  ['Instant Pot', 'Kitchen', 'sample', { w: 1000, h: 0.5, duty: 60, v: 'ac' }],
+  ['Hair dryer', 'Personal', 'sample', { w: 1500, h: 0.15, v: 'ac' }],
+  ['CPAP', 'Personal', 'sample', { w: 40, h: 8, v: 'ac' }],
+  ['Desk fan', 'Lights and fans', 'sample', { w: 40, h: 4, v: 'ac' }],
 ];
-const DONE_STEPS = 1;
+const DEFAULT_SETTINGS = { tripDays: 5, reserveDays: 1.5, season: 'summer', roofMaxW: 2400, panelW: 400 };
+async function seed() {
+  await addMany([{ kind: 'settings', title: 'Settings', data: DEFAULT_SETTINGS },
+    ...DEFAULT_LOADS.map(([title, cat, src, d]) => ({ kind: 'load', title, data: { cat, src, qty: 1, duty: 100, ...d } }))]);
+}
+
+// ---------- sizing math ----------
+// Sun hours are averages for Georgia / Arkansas / Virginia. Derate covers heat, dirt, wiring and charge losses.
+const SEASONS = { summer: ['Summer', 5.0], shoulder: ['Spring / fall', 4.5], winter: ['Winter', 3.0] };
+const INV_EFF = 0.9, SOLAR_DERATE = 0.75, BATT_DOD = 0.9, MODULE_KWH = 5.12, INV_IDLE_W = 40, INV_SIZES = [3000, 6000, 8000, 10000, 12000];
+const settings = () => (byKind('settings')[0] || { data: DEFAULT_SETTINGS }).data;
+const loadWh = l => num(l.data.w) * num(l.data.qty || 1) * num(l.data.h) * num(l.data.duty ?? 100) / 100;
+function sizing() {
+  const st = { ...DEFAULT_SETTINGS, ...settings() }; const loads = byKind('load');
+  const acWh = loads.filter(l => l.data.v === 'ac').reduce((s, l) => s + loadWh(l), 0);
+  const dcWh = loads.filter(l => l.data.v !== 'ac').reduce((s, l) => s + loadWh(l), 0);
+  const useWh = dcWh + acWh / INV_EFF + INV_IDLE_W * 24; // what actually leaves the battery each day
+  const sun = (SEASONS[st.season] || SEASONS.summer)[1];
+  const needSolarW = useWh / (sun * SOLAR_DERATE);
+  const panelW = num(st.panelW) || 400, roofMaxW = num(st.roofMaxW) || 2400;
+  const panels = Math.max(1, Math.ceil(Math.min(needSolarW, roofMaxW) / panelW));
+  const solarW = panels * panelW, harvestWh = solarW * sun * SOLAR_DERATE;
+  const battModules = Math.max(2, Math.ceil(useWh * num(st.reserveDays) / BATT_DOD / (MODULE_KWH * 1000)));
+  const battWh = battModules * MODULE_KWH * 1000, usableWh = battWh * BATT_DOD;
+  const netWh = useWh - harvestWh; // positive = battery drains each day
+  const daysOff = netWh <= 0 ? Infinity : usableWh / netWh;
+  const peakW = loads.filter(l => l.data.v === 'ac' && l.data.peak).reduce((s, l) => s + num(l.data.w) * num(l.data.qty || 1), 0);
+  const invW = INV_SIZES.find(x => x >= peakW * 1.25) || INV_SIZES[INV_SIZES.length - 1];
+  const mpptA = Math.ceil(solarW / 48 * 1.25 / 10) * 10;
+  const parts = byKind('part');
+  const planned = parts.reduce((s, p) => s + num(p.data.price) * num(p.data.qty || 1), 0), spent = parts.reduce((s, p) => s + num(p.data.paid), 0);
+  return { st, sun, acWh, dcWh, useWh, needSolarW, roofLimited: needSolarW > roofMaxW, panels, panelW, solarW, harvestWh, battModules, battWh, usableWh, netWh, daysOff, peakW, invW, mpptA, planned, spent, parts: parts.length };
+}
+
+// ---------- rings (same style as 75 Hard) ----------
+const RCOL = { energy: '#ffd60a', days: '#30d158', inverter: '#0a84ff', budget: '#ff9f0a' };
+const lite = (hex, a) => { const n = parseInt(hex.slice(1), 16), m = x => Math.round(x + (255 - x) * a); return `rgb(${m(n >> 16)},${m(n >> 8 & 255)},${m(n & 255)})`; };
+function ringData(z) {
+  const daysTxt = z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1) + ' days';
+  return [
+    ['energy', 'Daily energy', Math.min(1, z.harvestWh / z.useWh), `${kwh(z.harvestWh)} sun / ${kwh(z.useWh)} used`],
+    ['days', 'Days off-grid', z.daysOff === Infinity ? 1 : Math.min(1, z.daysOff / num(z.st.tripDays)), `${daysTxt} / goal ${num(z.st.tripDays)}`],
+    ['inverter', 'Inverter load', z.peakW ? Math.min(1, z.invW / z.peakW) : 1, `${watts(z.peakW)} at once / ${watts(z.invW)}`],
+    ['budget', 'Budget', z.planned ? Math.min(1, z.spent / z.planned) : 0, z.parts ? `${money(z.spent)} / ${money(z.planned)}` : 'No parts yet'],
+  ];
+}
+function rings(z, size = 220) {
+  const rows = ringData(z), stroke = Math.round(size / 13), step = stroke + 4, c0 = size / 2;
+  const defs = rows.map(([k]) => `<linearGradient id="g-${k}-${size}" gradientUnits="userSpaceOnUse" x1="0" y1="${size}" x2="${size}" y2="0"><stop offset="0" stop-color="${RCOL[k]}"/><stop offset="1" stop-color="${lite(RCOL[k], .35)}"/></linearGradient>`).join('');
+  const svg = rows.map(([k, , f], i) => {
+    const r = (size - stroke) / 2 - i * step, c = 2 * Math.PI * r;
+    return `<circle cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="${RCOL[k]}" stroke-opacity=".16" stroke-width="${stroke}"/>` +
+      `<circle class="arc" style="filter:drop-shadow(0 0 3px ${RCOL[k]}) drop-shadow(0 0 8px ${RCOL[k]});transition-delay:${i * 120}ms" data-f="${Math.max(f, .001)}" data-c="${c}" cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="url(#g-${k}-${size})" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c}"/>`;
+  }).join('');
+  const legend = rows.map(([k, name, f, txt]) => `<div class="lg"><i style="background:${RCOL[k]}"></i><div><b>${name}</b><span>${txt}</span></div><em class="${f >= 1 ? 'ok' : k === 'budget' ? '' : 'warn'}">${Math.round(f * 100)}%</em></div>`).join('');
+  return `<div class="ringrow"><span class="ringwrap" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><defs>${defs}</defs>${svg}</svg></span><div class="lgcol">${legend}</div></div>`;
+}
+function animateArcs() { requestAnimationFrame(() => document.querySelectorAll('.arc').forEach(el => { el.style.strokeDashoffset = el.dataset.c * (1 - el.dataset.f); })); }
 
 // ---------- views ----------
 const TABS = [['home', 'Home'], ['rig', 'Rig'], ['loads', 'Devices'], ['system', 'System'], ['wiring', 'Wiring'], ['costs', 'Costs']];
 const head = (eyebrow, title, right = '') => `<div class="top"><div><span class="eyebrow">${eyebrow}</span><h1>${title}</h1></div>${right}</div>`;
 const soon = (title, body) => `<div class="soon"><b>${title}</b>${body}</div>`;
+const STEPS = [
+  ['App set up', 'Installed on iPhone and iPad, synced through Supabase.'],
+  ['Rig and devices', 'The Vengeance 39B12 and every device with its daily power use.'],
+  ['Size the system', 'Batteries, solar, charge controller, inverter, shore charger, DC-DC charger.'],
+  ['Wiring diagram', 'Where each part lives in the fifth wheel, wire runs, gauges and fuses.'],
+  ['Cost planner', 'Paste product links, compare planned against what we actually paid.'],
+];
+const DONE_STEPS = 2;
 
 function homeView() {
-  const loads = byKind('load'); const parts = byKind('part');
-  const wh = loads.reduce((s, l) => s + num(l.data.watts) * num(l.data.qty || 1) * num(l.data.hours), 0);
-  const planned = parts.reduce((s, p) => s + num(p.data.price) * num(p.data.qty || 1), 0);
-  const spent = parts.reduce((s, p) => s + num(p.data.paid), 0);
-  return head('Off-grid build', `Boondock Power${ENV === 'test' ? '<span class="badge">Test</span>' : ''}`, `<button class="btn ghost sm" data-act="settings" aria-label="Settings">${ic('gear', 18)}</button>`) +
-    `<div class="stats" style="margin-top:14px">
-      <div class="stat"><b>${loads.length}</b><span>devices</span></div>
-      <div class="stat"><b>${(wh / 1000).toFixed(1)} kWh</b><span>per day</span></div>
-      <div class="stat"><b>${money(planned)}</b><span>planned</span></div>
-      <div class="stat"><b>${money(spent)}</b><span>spent</span></div>
-    </div>
+  const z = sizing();
+  return head('Vengeance 39B12', `Boondock Power${ENV === 'test' ? '<span class="badge">Test</span>' : ''}`, `<button class="btn ghost sm" data-act="settings" aria-label="Settings">${ic('gear', 18)}</button>`) +
+    `<div class="card" style="margin-top:14px">${rings(z, innerWidth < 420 ? 150 : 200)}
+      <p class="small muted" style="margin:14px 0 0">Close all four rings and the system is done: the sun covers your day, the batteries last the trip, the inverter handles the peak, and everything is bought. Rings show the plan until a battery monitor is connected.</p></div>
+    ${z.netWh > 0 ? `<div class="card warnbox"><b>Solar falls ${kwh(z.netWh)} short each day.</b> ${z.roofLimited ? `You'd need about ${watts(z.needSolarW)} of panels, but the roof fits about ${watts(num(z.st.roofMaxW))}. ` : ''}The battery covers the gap for ${z.daysOff.toFixed(1)} days. See <a href="#" data-act="tab" data-v="system">System</a> for ways to close it.</div>` : ''}
     <h2>Build plan</h2>
     <div class="card" style="display:flex;flex-direction:column;gap:14px">${STEPS.map(([t, d], i) => `<div class="step"><span class="dot ${i < DONE_STEPS ? 'on' : i === DONE_STEPS ? 'now' : ''}">${i < DONE_STEPS ? '✓' : i + 1}</span><div><b>${t}</b><div class="small muted">${d}</div></div></div>`).join('')}</div>`;
 }
+
+// Floor plan schematic, rear (ramp) on the left, front (pin box bedroom) on the right. 1 unit = 1 ft.
+function floorPlan() {
+  const room = (x, w, label, sub = '', fill = '#1B2739') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#3B4E6B" stroke-width=".08"/><text x="${x + w / 2}" y="4.1" class="fl">${label}</text>${sub ? `<text x="${x + w / 2}" y="5.3" class="fs">${sub}</text>` : ''}`;
+  const slide = (x, w, top, label) => `<rect x="${x}" y="${top ? -2 : 8.5}" width="${w}" height="2" fill="#22314A" stroke="#3B4E6B" stroke-width=".08"/><text x="${x + w / 2}" y="${top ? -0.75 : 9.75}" class="fs">${label}</text>`;
+  const ac = (x, label) => `<circle cx="${x}" cy="1.6" r=".9" fill="none" stroke="#5AC8FA" stroke-width=".12"/><text x="${x}" y="1.85" class="fs" fill="#5AC8FA">${label}</text>`;
+  return `<svg viewBox="-1 -3.2 45 15" class="floor" role="img" aria-label="Floor plan of the Vengeance 39B12">
+    ${room(0, 12, 'Garage', '12 ft · bed lift', '#161F2E')}${room(12, 3, 'Half', 'bath')}${room(15, 13, 'Living + kitchen', 'island')}${room(28, 5, 'Full bath', '48×30 shower')}${room(33, 9, 'Bedroom', 'king · W/D prep')}
+    ${slide(17, 10, true, 'Theater seating slide')}${slide(17.5, 6, false, 'Kitchen slide')}${slide(35, 6, true, 'Bed slide')}
+    ${ac(21, 'AC')}${ac(37.5, 'AC')}
+    <rect x="-1" y="0" width="1" height="8.5" fill="#2A3A55"/><text x="-0.5" y="12.2" class="fs">Ramp</text>
+    <rect x="33" y="10.8" width="9" height="1.4" rx=".3" fill="none" stroke="#F2B84B" stroke-width=".1" stroke-dasharray=".4 .3"/><text x="37.5" y="11.8" class="fs" fill="#F2B84B">Front storage (battery bay?)</text>
+  </svg>`;
+}
+function rigView() {
+  return head('Our fifth wheel', 'Rig') +
+    `<div class="card"><b style="font-size:18px">2015 Forest River Vengeance Touring Edition 39B12</b><div class="small muted">Fifth wheel toy hauler · about 42 ft overall</div>
+      <div class="planwrap">${floorPlan()}</div><p class="small dim" style="margin:6px 0 0">Not to scale. Rear ramp on the left, front bedroom on the right.</p></div>
+    <h2>Specs that matter for power</h2>
+    <div class="card flush">${[
+      ['Shore power', '50 amp'], ['Stock converter', '100 amp'], ['Solar', 'Factory solar prep'], ['Power management', 'Load monitor built in'],
+      ['Air conditioners', '2 on the roof'], ['Fridge', '20 cu ft residential (runs on inverter)'], ['Generator', 'None planned (space goes to batteries)'],
+      ['Furnace', '42,000 BTU propane'], ['Water heater', '10 gal gas/electric'], ['Tanks', '100 fresh · 80 gray · 80 black'],
+      ['Slides', '3, hydraulic'], ['Cargo capacity', '3,171 lb (batteries and panels count)']
+    ].map(([k, v]) => `<div class="row"><div class="ti">${k}</div><div class="small muted" style="text-align:right">${v}</div></div>`).join('')}</div>`;
+}
+
+const CATS = ['Climate', 'Kitchen', 'Work', 'Entertainment', 'Lights and fans', 'Plumbing', 'Personal', 'Garage', 'Other'];
+function loadsView() {
+  const loads = byKind('load'); const z = sizing(); const samples = loads.filter(l => l.data.src === 'sample');
+  const groups = CATS.map(c => [c, loads.filter(l => (CATS.includes(l.data.cat) ? l.data.cat : 'Other') === c)]).filter(g => g[1].length);
+  const row = l => { const wh = loadWh(l); const q = num(l.data.qty || 1);
+    return `<div class="row" data-act="loadform" data-id="${l.id}"><div class="ti">${esc(l.title)}${l.data.src === 'sample' ? '<span class="tag">sample</span>' : ''}<div class="sub">${q > 1 ? q + ' × ' : ''}${watts(num(l.data.w))} · ${num(l.data.h)} h/day${num(l.data.duty ?? 100) < 100 ? ` · ${num(l.data.duty)}% on` : ''} · ${l.data.v === 'ac' ? '120 V' : '12 V'}</div></div><div class="num ${wh ? '' : 'dim'}">${wh >= 1000 ? kwh(wh) : Math.round(wh) + ' Wh'}</div></div>`; };
+  return head('What uses power', 'Devices', `<button class="btn sm" data-act="loadform">+ Add</button>`) +
+    `<div class="stats" style="margin-top:14px"><div class="stat"><b>${kwh(z.useWh)}</b><span>per day from battery</span></div><div class="stat"><b>${kwh(z.acWh)}</b><span>120 V devices</span></div><div class="stat"><b>${kwh(z.dcWh)}</b><span>12 V devices</span></div><div class="stat"><b>${watts(z.peakW)}</b><span>running at once</span></div></div>` +
+    groups.map(([c, ls]) => `<h2>${c} <span class="dim">${kwh(ls.reduce((s, l) => s + loadWh(l), 0))}</span></h2><div class="card flush">${ls.map(row).join('')}</div>`).join('') +
+    `<p class="small muted" style="margin:16px 4px">Per-day numbers are averaged over a week, including the inverter's own ${INV_IDLE_W} W idle draw. Tap any device to change it.</p>` +
+    (samples.length ? `<button class="btn ghost full" data-act="clearsamples">Remove all ${samples.length} sample devices</button>` : '');
+}
+
+function systemView() {
+  const z = sizing(); const st = z.st;
+  const chip = (k, [label, h]) => `<button class="chip ${st.season === k ? 'on' : ''}" data-act="season" data-v="${k}">${label} · ${h} h sun</button>`;
+  const line = (k, v, sub = '') => `<div class="row"><div class="ti">${k}${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="num" style="text-align:right">${v}</div></div>`;
+  return head('Draft sizing', 'System') +
+    `<div class="chips" style="margin-top:12px">${Object.entries(SEASONS).map(e => chip(...e)).join('')}</div>
+    <div class="card flush">
+      ${line('Battery bank', `${kwh(z.battWh)}`, `${z.battModules} × 48 V 100 Ah lithium (${MODULE_KWH} kWh each) · about ${z.battModules * 95} lb · ${st.reserveDays} days of use with no sun`)}
+      ${line('Solar', watts(z.solarW), `${z.panels} × ${z.panelW} W panels${z.roofLimited ? ` · roof-limited (you'd need ${watts(z.needSolarW)})` : ''}`)}
+      ${line('Charge controller', `${z.mpptA} A`, 'MPPT on the 48 V bank')}
+      ${line('Inverter / charger', watts(z.invW), `Covers ${watts(z.peakW)} running at once + 25%. Also charges from shore power.`)}
+      ${line('Truck charging', 'DC-DC charger', 'Charges from the truck while driving')}
+    </div>
+    <h2>Daily balance</h2>
+    <div class="card flush">
+      ${line('Used from battery', kwh(z.useWh))}
+      ${line('Solar brings in', kwh(z.harvestWh), `${z.sun} sun hours × ${Math.round(SOLAR_DERATE * 100)}% real-world`)}
+      ${line(z.netWh > 0 ? 'Shortfall per day' : 'Surplus per day', kwh(Math.abs(z.netWh)))}
+      ${line('Days off-grid', z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1), `Goal: ${num(st.tripDays)} days`)}
+    </div>
+    ${z.netWh > 0 ? `<div class="card warnbox"><b>Honest take:</b> running AC most of the day is the hard part. One 15,000 BTU AC uses ${kwh(DEFAULT_LOADS[0][3].w * 16 * .55)} a day, more than a full roof of solar makes in a Georgia summer. Ways to close the gap:
+      <ul><li>Run the AC fewer hours, or pre-cool while the sun is strongest</li><li>Add portable ground panels</li><li>Charge from the truck on driving days with a DC-DC charger</li><li>Carry a small portable inverter generator for heat waves</li><li>Plan a campground night every few days to top up</li></ul></div>` : ''}
+    <h2>Settings</h2>
+    <form id="setForm" class="card">
+      <div class="two"><label>Trip goal (days)<input id="s_trip" inputmode="decimal" value="${esc(st.tripDays)}"></label><label>No-sun reserve (days)<input id="s_res" inputmode="decimal" value="${esc(st.reserveDays)}"></label></div>
+      <div class="two"><label>Roof space for solar (W)<input id="s_roof" inputmode="numeric" value="${esc(st.roofMaxW)}"></label><label>Panel size (W)<input id="s_panel" inputmode="numeric" value="${esc(st.panelW)}"></label></div>
+      <button class="btn full">Save settings</button>
+    </form>
+    <p class="small muted" style="margin:10px 4px">Most families boondock 3 to 7 days at a stretch. Water and tanks usually run out before power, and public land often limits stays to 14 days. This is a first draft. Exact parts, wire sizes and fuses come in the next steps.</p>`;
+}
+
 const VIEWS = {
-  home: homeView,
-  rig: () => head('Your fifth wheel', 'Rig') + soon('Coming in step 2', 'Upload the floor plan and spec sheet, and record compartment sizes and where the stock converter and breaker panel sit.'),
-  loads: () => head('What uses power', 'Devices') + soon('Coming in step 2', 'Every device with its watts, volts or amps and hours per day, prefilled with typical values for you to correct.'),
-  system: () => head('What to buy', 'System') + soon('Coming in step 3', 'Battery bank, solar watts, charge controller, inverter, shore charger and DC-DC charger, sized from your devices.'),
+  home: homeView, rig: rigView, loads: loadsView, system: systemView,
   wiring: () => head('How it connects', 'Wiring') + soon('Coming in step 4', 'The full buildout drawn on your floor plan: equipment locations, wire runs, gauges, fuses and breakers.'),
   costs: () => head('Money', 'Costs') + soon('Coming in step 5', 'Paste a product link to plan a purchase, then log what you paid.'),
   settings: () => head('Settings', 'Account', `<button class="btn ghost sm" data-act="tab" data-v="home">Done</button>`) +
     `<div class="card flush"><div class="row"><div class="ti">Signed in as<div class="sub">${esc(S.user ? S.user.email : 'This device only')}</div></div>${sb ? '<button class="btn ghost sm" data-act="signout">Sign out</button>' : ''}</div>
      <div class="row"><div class="ti">Version<div class="sub">${esc(BP.version)} · ${ENV === 'test' ? 'test data' : 'live data'}</div></div></div></div>`,
 };
+
+// ---------- device form ----------
+function openSheet(html) { const sh = $('sheet'); sh.innerHTML = `<div class="scrim" data-act="closesheet"></div><div class="panel">${html}</div>`; sh.hidden = false; }
+function closeSheet() { const sh = $('sheet'); sh.hidden = true; sh.innerHTML = ''; }
+function openLoadForm(id) {
+  const l = id ? S.items.get(id) : null; const d = l ? l.data : { qty: 1, duty: 100, v: 'ac', cat: 'Other' };
+  openSheet(`<form id="loadForm" data-id="${l ? l.id : ''}">
+    <div class="sheethead"><b>${l ? 'Edit device' : 'Add a device'}</b><button type="button" class="btn ghost sm" data-act="closesheet">Cancel</button></div>
+    <label>Name<input id="l_name" value="${esc(l ? l.title : '')}" placeholder="e.g. Air fryer" required></label>
+    <div class="two"><label>Group<select id="l_cat">${CATS.map(c => `<option${c === d.cat ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label>Power<select id="l_v"><option value="ac"${d.v === 'ac' ? ' selected' : ''}>120 V outlet</option><option value="dc"${d.v !== 'ac' ? ' selected' : ''}>12 V</option></select></label></div>
+    <div class="two"><label>Watts each<input id="l_w" inputmode="decimal" value="${esc(d.w)}" placeholder="On the label"></label><label>How many<input id="l_qty" inputmode="numeric" value="${esc(d.qty || 1)}"></label></div>
+    <div class="two"><label>Hours on per day<input id="l_h" inputmode="decimal" value="${esc(d.h)}"></label><label>% of time drawing<input id="l_duty" inputmode="decimal" value="${esc(d.duty ?? 100)}"></label></div>
+    <p class="small dim" style="margin:-4px 0 12px">Only amps on the label? Watts = amps × volts (120 or 12). Fridges and ACs cycle, so they draw about 40 to 60% of the time.</p>
+    <label class="toggle"><input type="checkbox" id="l_peak"${d.peak ? ' checked' : ''}> Often runs at the same time as the AC (counts toward inverter size)</label>
+    <label>Notes<textarea id="l_note" rows="2">${esc(d.note)}</textarea></label>
+    <button class="btn full">${l ? 'Save' : 'Add device'}</button>
+    ${l ? `<button type="button" class="btn ghost full" style="margin-top:10px;color:var(--bad)" data-act="loaddel" data-id="${l.id}">Remove this device</button>` : ''}
+  </form>`);
+}
+function saveLoad(form) {
+  const v = k => $(k).value.trim(); const id = form.dataset.id;
+  const data = { cat: v('l_cat'), v: v('l_v'), w: num(v('l_w')), qty: num(v('l_qty')) || 1, h: num(v('l_h')), duty: Math.min(100, num(v('l_duty')) || 100), peak: $('l_peak').checked, note: v('l_note') };
+  closeSheet();
+  if (id) upd(id, { title: v('l_name'), data }); else add('load', v('l_name'), { ...data, src: 'mine' });
+}
 
 function loginView() {
   const up = S.authMode === 'up', np = S.authMode === 'newpass';
@@ -124,13 +306,14 @@ const notMemberView = () => `<div class="login">${head('Boondock Power', 'Almost
 function render() {
   const app = $('app');
   if (!S.ready) { app.innerHTML = '<div class="wrap muted" style="padding-top:30vh;text-align:center">Loading…</div>'; return; }
-  const gated = sb && (!S.user || !S.member);
+  const gated = sb && (!S.user || !S.member || S.authMode === 'newpass');
   $('tabs').classList.toggle('hide', !!gated);
   if (sb && (!S.user || S.authMode === 'newpass')) { app.innerHTML = `<div class="wrap">${loginView()}</div>`; return; }
   if (gated) { app.innerHTML = `<div class="wrap">${notMemberView()}</div>`; return; }
   const v = S.view || S.tab;
   app.innerHTML = `<div class="wrap">${(VIEWS[v] || VIEWS.home)()}</div>`;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === S.tab && !S.view));
+  animateArcs();
 }
 
 let toastT;
@@ -143,6 +326,11 @@ document.addEventListener('click', e => {
   switch (d.act) {
     case 'tab': S.tab = d.v; S.view = null; lsSet('bp-tab', d.v); render(); $('app').scrollTop = 0; break;
     case 'settings': S.view = 'settings'; render(); break;
+    case 'closesheet': closeSheet(); break;
+    case 'loadform': openLoadForm(d.id); break;
+    case 'loaddel': { const l = S.items.get(d.id); closeSheet(); if (l) { delMany([l.id]); toast(`${l.title} removed`); } break; }
+    case 'clearsamples': { const ids = byKind('load').filter(l => l.data.src === 'sample').map(l => l.id); if (confirm(`Remove all ${ids.length} sample devices?`)) delMany(ids); break; }
+    case 'season': { const s = byKind('settings')[0]; if (s) upd(s.id, { data: { season: d.v } }); break; }
     case 'signout': if (sb) sb.auth.signOut(); break;
     case 'authmode': S.authMode = d.v; render(); break;
     case 'forgot': { const em = ($('lemail') || {}).value; if (!em || !em.includes('@')) return toast('Type your email first'); sb.auth.resetPasswordForEmail(em.trim(), { redirectTo: location.origin + location.pathname }).then(({ error }) => toast(error ? error.message : 'Check your email for a reset link')); break; }
@@ -150,6 +338,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.id === 'loadForm') return saveLoad(e.target);
+  if (e.target.id === 'setForm') { const s = byKind('settings')[0]; const v = k => num($(k).value); if (s) upd(s.id, { data: { tripDays: v('s_trip') || 5, reserveDays: v('s_res') || 1.5, roofMaxW: v('s_roof') || 2400, panelW: v('s_panel') || 400 } }); toast('Settings saved'); return; }
   if (e.target.id === 'loginForm') {
     const email = $('lemail').value.trim(), password = $('lpass').value;
     if (S.authMode === 'up') {
