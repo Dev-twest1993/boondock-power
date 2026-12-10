@@ -111,7 +111,7 @@ a{color:var(--acc)}
 .kpis.big{margin-top:14px}.kpis.big div{border-left-color:var(--acc);background:rgba(0,229,255,.04)}.kpis.big b{color:var(--acc);text-shadow:0 0 10px rgba(0,229,255,.4)}
 .dials{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:12px 8px}
 .dials>div{cursor:pointer}
-.dlabel{text-align:center;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:14px;margin-top:-4px}
+.dlabel{text-align:center;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:14px;margin-top:6px}
 .steps{display:flex;flex-direction:column;gap:10px}.steps .step{align-items:center}
 .hogs{padding:6px 14px}
 .hog{display:grid;grid-template-columns:30px 1fr 64px;gap:12px;align-items:center;padding:10px 0;color:var(--acc)}
