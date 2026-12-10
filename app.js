@@ -494,25 +494,31 @@ const BAY_WIRES = { 'w-pv-down': [[2.2, 0], [2.2, 3.4]], 'w-pv-mppt': [[2.2, 3.4
   'w-bus-inv': [[6.2, 1.5], [3.8, 1.5]], 'w-bus-conv': [[6.2, 5.4], [3.8, 5.4]], 'w-conv-buf': [[3.8, 5.4], [2.2, 5.4], [2.2, 6.3]], 'w-buf-fuse12': [[2.2, 6.3], [2.2, 6.9], [0, 6.9]],
   'w-truck-dcdc': [[13.5, 4.2], [13.5, 8.3], [3.8, 8.3], [3.8, 7.2]], 'w-dcdc-bus': [[3.8, 7.2], [6.2, 7.2]], 'w-shore-inv': [[0, 1.0], [3.8, 1.0], [3.8, 1.5]],
   'w-inv-panel': [[3.8, 1.5], [3.0, 1.5], [3.0, 2.0], [0, 2.0]], 'w-data': [[8.4, 6.0], [8.9, 6.0], [8.9, 8.8], [0.8, 8.8], [0.8, 5.4], [0, 5.4]] };
+// On a phone held upright the bay drawing is turned on its side (rear at top, front cap at bottom) so it fills the tall tile.
+const portrait = () => innerWidth < innerHeight && innerWidth < 760;
 function baySVG(D) {
-  const on = S.layers; const sel = S.selWire; let svg = '';
-  svg += `<rect x="-1.5" y="-0.7" width="16" height="10.2" rx=".2" fill="rgba(255,200,61,.03)" stroke="#FFC83D" stroke-opacity=".5" stroke-width=".03" stroke-dasharray=".2 .15"/><text x="6.75" y="9.3" class="bl" style="fill:#FFC83D">EQUIPMENT BAY CLOSE-UP · NOT TO SCALE · ← REAR OF RV   FRONT CAP →</text>`;
-  if (on.has('dc48')) svg += `<rect x="9.8" y="0.7" width="2.6" height="7" rx=".15" fill="rgba(57,255,136,.05)" stroke="#39FF88" stroke-opacity=".6" stroke-width=".04"/>` + Array.from({ length: Math.min(D.z.battModules, 12) }, (_, i) => `<rect x="${9.95 + (i % 2) * 1.2}" y="${0.85 + Math.floor(i / 2) * 1.1}" width="1.05" height=".9" rx=".08" fill="rgba(57,255,136,.08)" stroke="#39FF88" stroke-opacity=".35" stroke-width=".03"/>`).join('') +
-    `<rect x="6.08" y="1.3" width=".24" height="6.1" rx=".05" fill="#FF4D5E" fill-opacity=".35" stroke="#FF4D5E" stroke-width=".03"/>`;
+  const on = S.layers; const sel = S.selWire; const P = portrait(); let svg = '';
+  const T = (x, y) => P ? [y, x] : [x, y];
+  const R = (x, y, w, h, attrs) => { const [X, Y] = T(x, y); return `<rect x="${X}" y="${Y}" width="${P ? h : w}" height="${P ? w : h}" ${attrs}/>`; };
+  svg += R(-1.5, -0.7, 16, 10.2, 'rx=".2" fill="rgba(255,200,61,.03)" stroke="#FFC83D" stroke-opacity=".5" stroke-width=".03" stroke-dasharray=".2 .15"');
+  { const [tx, ty] = P ? [4.3, 15.0] : [6.75, 9.3]; svg += `<text x="${tx}" y="${ty}" class="bl" style="fill:#FFC83D">${P ? 'BAY CLOSE-UP · NOT TO SCALE · REAR ↑  FRONT ↓' : 'EQUIPMENT BAY CLOSE-UP · NOT TO SCALE · ← REAR OF RV   FRONT CAP →'}</text>`; }
+  if (on.has('dc48')) svg += R(9.8, 0.7, 2.6, 7, 'rx=".15" fill="rgba(57,255,136,.05)" stroke="#39FF88" stroke-opacity=".6" stroke-width=".04"') +
+    Array.from({ length: Math.min(D.z.battModules, 12) }, (_, i) => R(9.95 + (i % 2) * 1.2, 0.85 + Math.floor(i / 2) * 1.1, 1.05, .9, 'rx=".08" fill="rgba(57,255,136,.08)" stroke="#39FF88" stroke-opacity=".35" stroke-width=".03"')).join('') +
+    R(6.08, 1.3, .24, 6.1, 'rx=".05" fill="#FF4D5E" fill-opacity=".35" stroke="#FF4D5E" stroke-width=".03"');
   D.wires.filter(w => BAY_WIRES[w.id] && on.has(w.layer)).forEach(w => {
-    const col = LAYERS[w.layer][1], pts = BAY_WIRES[w.id], d = 'M' + pts.map(p => p.join(' ')).join(' L');
+    const col = LAYERS[w.layer][1], pts = BAY_WIRES[w.id].map(([x, y]) => T(x, y)), d = 'M' + pts.map(p => p.join(' ')).join(' L');
     const hi = sel && (D.wireItems.find(i => i.id === sel) || {}).runs?.includes(w.id);
     svg += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .1 : .25}" stroke-width="${hi ? .28 : .18}"/><path class="flow" d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .25 : 1}" stroke-width="${hi ? .1 : .06}" style="stroke-dasharray:.22 .18"/><path d="${d}" fill="none" stroke="transparent" stroke-width=".6" data-act="wire" data-id="${w.id}" style="cursor:pointer"/>`;
     let best = 0, bi = 1; for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (L > best) { best = L; bi = i; } }
     const mx = (pts[bi][0] + pts[bi - 1][0]) / 2, my = (pts[bi][1] + pts[bi - 1][1]) / 2, txt = `${w.awg}${/^\d|\//.test(w.awg) ? 'ga' : ''} · ${w.len}′`;
     svg += `<g class="sp wlab" data-x="${mx}" data-y="${my}"><g data-act="wire" data-id="${w.id}" style="cursor:pointer"><rect x="${mx - .55}" y="${my - .17}" width="1.1" height=".34" rx=".06" fill="#05080D" stroke="${col}" stroke-width=".02"/><text x="${mx}" y="${my + .09}" class="bw" style="fill:${col}">${txt}</text></g></g>`;
   });
-  Object.entries(BAY_POS).forEach(([id, [x, y]]) => {
-    const c = D.comps[id]; if (!c || !on.has(c.layer)) return;
+  Object.entries(BAY_POS).forEach(([id, pos]) => {
+    const c = D.comps[id]; if (!c || !on.has(c.layer)) return; const [x, y] = T(...pos);
     const col = LAYERS[c.layer][1], edge = !c.buy || id === 'entry' || id === 'truck' || id === 'display', p = partFor(id), bought = p && p.data.bought, r = .42;
     svg += `<g class="sp" data-x="${x}" data-y="${y}"><g data-act="comp" data-id="${id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${r}" fill="#07121C" stroke="${col}" stroke-width=".05" ${edge ? 'stroke-dasharray=".12 .08"' : ''} style="filter:drop-shadow(0 0 .12px ${col})"/>${viG(c.icon, x, y, .48, col)}${bought ? `<circle cx="${x + .32}" cy="${y - .32}" r=".11" fill="#39FF88"/>` : ''}<text x="${x}" y="${y + r + .3}" class="bn">${esc(BAY_SHORT[id] || c.name)}</text><text x="${x}" y="${y + r + .58}" class="bd det">${esc(String(c.spec).split(' · ')[0])}</text></g></g>`;
   });
-  return `<svg viewBox="${mapVB()}" data-def="${MAP_DEF.bay}" class="wiremap bay" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Equipment bay wiring">${svg}</svg>`;
+  return `<svg viewBox="${mapVB()}" data-def="${MAP_DEF[mapMode()]}" class="wiremap bay" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Equipment bay wiring">${svg}</svg>`;
 }
 function wiringSVG(D) {
   if (S.wz !== 'full') return baySVG(D);
@@ -552,8 +558,8 @@ const BUILD = [
 
 
 // ---------- pinch / drag / wheel zoom for the wiring diagram ----------
-const MAP_DEF = { bay: '-1.6 -0.8 16.2 10.4', full: '-1.6 -2.6 45.6 17' };
-const mapMode = () => S.wz === 'full' ? 'full' : 'bay';
+const MAP_DEF = { bay: '-1.6 -0.8 16.2 10.4', bayP: '-0.8 -1.6 10.4 16.9', full: '-1.6 -2.6 45.6 17' };
+const mapMode = () => S.wz === 'full' ? 'full' : portrait() ? 'bayP' : 'bay';
 const mapVB = () => (S.vb && S.vb[mapMode()]) || MAP_DEF[mapMode()];
 let MAPDRAG = false;
 function setVB(svg, vb) {
@@ -603,6 +609,9 @@ function bindMap() {
   svg.addEventListener('dblclick', e => { zoomAt(svg, 1.8, e.clientX, e.clientY); });
   // a drag or pinch should not count as a tap on whatever is under the finger
   svg.addEventListener('click', e => { if (MAPDRAG) { e.stopPropagation(); e.preventDefault(); MAPDRAG = false; } }, true);
+  if (!(S.vb && S.vb[mapMode()])) { const r = svg.getBoundingClientRect(), a = r.width / Math.max(1, r.height); let [x, y, w, h] = MAP_DEF[mapMode()].split(' ').map(Number);
+    if (w / h > a * 1.05) { const w2 = h * a; x = mapMode() === 'full' ? x + w - w2 : x + (w - w2) / 2; w = w2; } else if (h / w > 1.05 / a) { const h2 = w / a; y += (h - h2) / 2; h = h2; }
+    svg.setAttribute('viewBox', [x, y, w, h].map(n => +n.toFixed(3)).join(' ')); }
   const [, , w0] = MAP_DEF[mapMode()].split(' ').map(Number), [, , w1] = svg.getAttribute('viewBox').split(' ').map(Number);
   const lvl = $('zoomlvl'); if (lvl) lvl.textContent = Math.round(w0 / w1 * 100) + '%';
   spread(svg, w0 / w1);
@@ -615,7 +624,7 @@ function wiringView() {
   const priced = items.filter(it => { const p = partFor(it.id); return p && num(p.data.price); }).length;
   return head('How it connects', 'Wiring', `<button class="btn ghost sm" data-act="wz">${S.wz !== 'full' ? 'Whole RV' : 'Equipment bay'}</button>`) +
     `<div class="chips" style="margin-top:12px">${Object.entries(LAYERS).map(([k, [n, col]]) => `<button class="chip lay ${on.has(k) ? 'on' : ''}" data-act="layer" data-v="${k}" style="--lc:${col}"><i></i>${n}</button>`).join('')}</div>
-    <div class="card mapcard"><div class="mapwrap">${wiringSVG(D)}<div class="zoombar"><button class="zb" data-act="zoom" data-v="in" aria-label="Zoom in">+</button><span id="zoomlvl" class="zl">100%</span><button class="zb" data-act="zoom" data-v="out" aria-label="Zoom out">−</button><button class="zb" data-act="zoom" data-v="reset" aria-label="Reset zoom">⟲</button></div></div>
+    <div class="card mapcard${S.mapFS ? ' fs' : ''}"><div class="mapwrap">${wiringSVG(D)}<div class="zoombar"><button class="zb" data-act="zoom" data-v="in" aria-label="Zoom in">+</button><span id="zoomlvl" class="zl">100%</span><button class="zb" data-act="zoom" data-v="out" aria-label="Zoom out">−</button><button class="zb" data-act="zoom" data-v="reset" aria-label="Reset zoom">⟲</button><button class="zb" data-act="mapfs" aria-label="Full screen">${S.mapFS ? '✕' : '⛶'}</button></div></div>
       <div class="legend2" style="margin:8px 2px 0"><span>Pinch to zoom · drag to move · tap a part or wire</span><span>◌ dashed = already in your RV</span><span>Labels: wire size · length</span>${S.wz !== 'full' ? '<span>Tap “Whole RV” to see the roof solar run</span>' : ''}</div></div>
     <h2>Materials · ${items.length} items</h2>
     <div class="kpis"><div><b>${priced}/${items.length}</b><span>priced</span></div><div><b>${planned ? money(planned) : '—'}</b><span>planned cost</span></div></div>
@@ -728,7 +737,8 @@ document.addEventListener('click', e => {
     case 'closecomp': S.selWire = null; closeSheet(); render(); break;
     case 'layer': { const L = S.layers || (S.layers = new Set(Object.keys(LAYERS))); L.has(d.v) ? L.delete(d.v) : L.add(d.v); render(); break; }
     case 'wz': S.wz = S.wz !== 'full' ? 'full' : 'bay'; render(); break;
-    case 'zoom': { const svg = document.querySelector('.wiremap'); if (!svg) break; if (d.v === 'reset') { setVB(svg, svg.dataset.def.split(' ').map(Number)); break; } const r = svg.getBoundingClientRect(); zoomAt(svg, d.v === 'in' ? 1.5 : 1 / 1.5, r.left + r.width / 2, r.top + r.height / 2); break; }
+    case 'mapfs': S.mapFS = !S.mapFS; if (S.vb) delete S.vb[mapMode()]; render(); break;
+    case 'zoom': { const svg = document.querySelector('.wiremap'); if (!svg) break; if (d.v === 'reset') { if (S.vb) delete S.vb[mapMode()]; render(); break; } const r = svg.getBoundingClientRect(); zoomAt(svg, d.v === 'in' ? 1.5 : 1 / 1.5, r.left + r.width / 2, r.top + r.height / 2); break; }
     case 'opencat': S.openCat = S.openCat === d.v ? null : d.v; render(); break;
     case 'learn': S.view = 'learn'; render(); $('app').scrollTop = 0; break;
     case 'explain': e.stopPropagation(); openExplain(d.k); return;
