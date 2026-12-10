@@ -138,30 +138,80 @@ function sizing() {
   return { st, sun, acWh, dcWh, useWh, needSolarW, roofLimited: needSolarW > roofMaxW, panels, panelW, solarW, harvestWh, battModules, battWh, usableWh, netWh, daysOff, peakW, invW, mpptA, planned, spent, parts: parts.length };
 }
 
-// ---------- rings (same style as 75 Hard) ----------
-const RCOL = { energy: '#FFC83D', days: '#39FF88', inverter: '#00E5FF', budget: '#FF5FD2' };
-const lite = (hex, a) => { const n = parseInt(hex.slice(1), 16), m = x => Math.round(x + (255 - x) * a); return `rgb(${m(n >> 16)},${m(n >> 8 & 255)},${m(n & 255)})`; };
-function ringData(z) {
-  const daysTxt = z.daysOff === Infinity ? 'as long as you want' : z.daysOff.toFixed(1) + ' days';
-  return [
-    ['energy', 'Sun keeps up', Math.min(1, z.harvestWh / z.useWh), `Sun refills ${kwh(z.harvestWh)} of the ${kwh(z.useWh)} you use a day`, 'kwh'],
-    ['days', 'Days off-grid', z.daysOff === Infinity ? 1 : Math.min(1, z.daysOff / num(z.st.tripDays)), `Batteries last ${daysTxt} (goal ${num(z.st.tripDays)})`, 'battery'],
-    ['inverter', 'Inverter can handle it', z.peakW ? Math.min(1, z.invW / z.peakW) : 1, `Handles ${watts(z.invW)}, you might use ${watts(z.peakW)} at once`, 'inverter'],
-    ['budget', 'Bought', z.planned ? Math.min(1, z.spent / z.planned) : 0, z.parts ? `${money(z.spent)} spent of ${money(z.planned)} planned` : 'No parts added yet', ''],
-  ];
+// ---------- visuals: icons, power flow, trip chart, dials, bars ----------
+const C = { cyan: '#00E5FF', sun: '#FFC83D', ok: '#39FF88', bad: '#FF4D5E', dim: '#4F7184', text: '#DDF6FF', pink: '#FF5FD2' };
+const VI = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  batt: '<rect x="3" y="6" width="16" height="12" rx="2"/><path d="M21 10v4M7 10v4M11 10v4"/>',
+  house: '<path d="M3 11l9-7 9 7v9H3z"/><path d="M10 20v-5h4v5"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
+  truck: '<rect x="2" y="7" width="12" height="9" rx="1"/><path d="M14 10h4l3 3v3h-7"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  ac: '<path d="M12 2v20M4 7l16 10M4 17L20 7"/><path d="M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5"/>',
+  fridge: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 10h14M9 5v2M9 13v3"/>',
+  wifi: '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>',
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="1"/><path d="M2 19h20"/>',
+  micro: '<rect x="2" y="5" width="20" height="14" rx="2"/><rect x="5" y="8" width="10" height="8" rx="1"/><path d="M18 9v.01M18 12v.01"/>',
+  tv: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  drop: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
+  person: '<circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+  garage: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 16h10"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  ctrl: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>',
+  wave: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 12c1.5-4 3-4 4.5 0s3 4 4.5 0 3-4 3 0"/>',
+  wire: '<path d="M4 4c8 0 8 16 16 16"/><circle cx="4" cy="4" r="2"/><circle cx="20" cy="20" r="2"/>',
+  fuse: '<rect x="3" y="9" width="18" height="6" rx="3"/><path d="M1 12h2M21 12h2M8 12h8"/>',
+  gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-5"/>',
+};
+const vi = (k, s = 24, col = 'currentColor') => `<svg class="vi" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${VI[k] || VI.bolt}</svg>`;
+const viG = (k, x, y, s, col) => `<g transform="translate(${x - s / 2},${y - s / 2}) scale(${s / 24})" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 4px ${col})">${VI[k]}</g>`;
+const CAT_ICON = { Climate: 'ac', Kitchen: 'fridge', Work: 'laptop', Entertainment: 'tv', 'Lights and fans': 'bulb', Plumbing: 'drop', Personal: 'person', Garage: 'garage', Other: 'bolt' };
+
+// A. Power flow: where power comes from and goes each day. Line thickness follows the amount.
+function flowSVG(z) {
+  const node = (x, y, k, col, label, val, g) => `<g ${g ? `data-act="explain" data-k="${g}" style="cursor:pointer"` : ''}><circle cx="${x}" cy="${y}" r="27" fill="#07121C" stroke="${col}" stroke-width="2" style="filter:drop-shadow(0 0 6px ${col})"/>${viG(k, x, y, 26, col)}<text x="${x}" y="${y + 43}" text-anchor="middle" font-size="10" fill="${C.dim}" letter-spacing="1.5">${label}</text><text x="${x}" y="${y + 57}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${C.text}">${val}</text></g>`;
+  const w = wh => Math.max(3, Math.min(16, wh / 2000));
+  const line = (x1, y1, x2, y2, col, wd) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-opacity=".18" stroke-width="${wd}"/><line class="flow" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${Math.max(2, wd / 2.5)}" stroke-linecap="round"/>`;
+  const net = z.useWh - z.harvestWh;
+  return `<svg viewBox="0 0 340 250" width="100%" class="vis">` +
+    line(170, 58, 170, 112, C.sun, w(z.harvestWh)) + line(73, 140, 142, 140, C.dim, 3) + line(198, 140, 274, 140, C.cyan, w(z.useWh)) +
+    node(170, 32, 'sun', C.sun, 'SOLAR', kwh(z.harvestWh) + '/day', 'solar') + node(46, 140, 'truck', C.dim, 'TRUCK', 'driving', 'dcdc') +
+    node(170, 140, 'batt', C.ok, 'BATTERY', kwh(z.battWh), 'battery') + node(300, 140, 'house', C.cyan, 'RV USES', kwh(z.useWh) + '/day', 'kwh') +
+    `<rect x="118" y="216" width="104" height="24" rx="3" fill="${net > 0 ? 'rgba(255,77,94,.12)' : 'rgba(57,255,136,.12)'}" stroke="${net > 0 ? C.bad : C.ok}"/><text x="170" y="232" text-anchor="middle" font-size="11.5" font-weight="700" fill="${net > 0 ? C.bad : C.ok}">${net > 0 ? '−' : '+'}${kwh(Math.abs(net))} / day</text></svg>`;
 }
-function rings(z, size = 220) {
-  const rows = ringData(z), stroke = Math.round(size / 13), step = stroke + 4, c0 = size / 2;
-  const defs = rows.map(([k]) => `<linearGradient id="g-${k}-${size}" gradientUnits="userSpaceOnUse" x1="0" y1="${size}" x2="${size}" y2="0"><stop offset="0" stop-color="${RCOL[k]}"/><stop offset="1" stop-color="${lite(RCOL[k], .35)}"/></linearGradient>`).join('');
-  const svg = rows.map(([k, , f], i) => {
-    const r = (size - stroke) / 2 - i * step, c = 2 * Math.PI * r;
-    return `<circle cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="${RCOL[k]}" stroke-opacity=".16" stroke-width="${stroke}"/>` +
-      `<circle class="arc" style="filter:drop-shadow(0 0 3px ${RCOL[k]}) drop-shadow(0 0 8px ${RCOL[k]});transition-delay:${i * 120}ms" data-f="${Math.max(f, .001)}" data-c="${c}" cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="url(#g-${k}-${size})" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c}"/>`;
-  }).join('');
-  const legend = rows.map(([k, name, f, txt, g]) => `<div class="lg"><i style="background:${RCOL[k]}"></i><div><b>${name}${g ? tip(g) : ''}</b><span>${txt}</span></div><em class="${f >= 1 ? 'ok' : k === 'budget' ? '' : 'warn'}">${Math.round(f * 100)}%</em></div>`).join('');
-  return `<div class="ringrow"><span class="ringwrap" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><defs>${defs}</defs>${svg}</svg><span class="mid"><b>${rows.filter(r => r[2] >= 1).length}/4</b><span>closed</span></span></span><div class="lgcol">${legend}</div></div>`;
+// B. Battery over a trip: hour-by-hour simulation, starting full at midnight.
+function tripSVG(z) {
+  const days = Math.max(4, Math.min(7, Math.ceil(num(z.st.tripDays)))), H = days * 24, usable = z.usableWh;
+  const loadShape = [0.8,0.8,0.8,0.8,0.8,0.8,0.9,1,1.1,1.2,1.2,1.25,1.3,1.3,1.3,1.25,1.2,1.1,1.1,1.1,1,0.95,0.9,0.85], lsum = loadShape.reduce((a, b) => a + b);
+  const sunShape = h => { const t = h % 24; return t >= 6 && t <= 18 ? Math.sin((t - 6) / 12 * Math.PI) : 0; };
+  let ssum = 0; for (let h = 0; h < 24; h++) ssum += sunShape(h);
+  let soc = usable, empty = null; const pts = [];
+  for (let h = 0; h <= H; h++) { pts.push(soc / usable); if (soc <= 0 && empty === null) empty = h; soc = Math.max(0, Math.min(usable, soc - z.useWh * loadShape[h % 24] / lsum + z.harvestWh * sunShape(h) / ssum)); }
+  const X = h => 30 + h / H * 300, Y = f => 150 - f * 125;
+  let svg = '';
+  for (let d = 0; d < days; d++) svg += `<rect x="${X(d * 24 + 6)}" y="20" width="${X(18) - X(6)}" height="130" fill="${C.sun}" fill-opacity=".07"/><text x="${X(d * 24 + 12)}" y="168" text-anchor="middle" font-size="10" fill="${d + 1 > num(z.st.tripDays) ? C.dim : C.text}" fill-opacity=".8">DAY ${d + 1}</text>`;
+  svg += `<rect x="30" y="${Y(0.1)}" width="300" height="${Y(0) - Y(0.1)}" fill="${C.bad}" fill-opacity=".18"/>`;
+  [0, 50, 100].forEach(p => svg += `<text x="24" y="${Y(p / 100) + 3}" text-anchor="end" font-size="9" fill="${C.dim}">${p}%</text><line x1="30" x2="330" y1="${Y(p / 100)}" y2="${Y(p / 100)}" stroke="${C.dim}" stroke-opacity=".25"/>`);
+  const goalX = X(Math.min(H, num(z.st.tripDays) * 24));
+  svg += `<line x1="${goalX}" x2="${goalX}" y1="20" y2="150" stroke="${C.cyan}" stroke-opacity=".6" stroke-dasharray="2 4"/><text x="${goalX - 4}" y="16" text-anchor="end" font-size="9" fill="${C.cyan}">GOAL</text>`;
+  const path = pts.map((f, h) => `${h ? 'L' : 'M'}${X(h).toFixed(1)},${Y(f).toFixed(1)}`).join('');
+  svg += `<path d="${path} L${X(H)},150 L30,150Z" fill="${C.ok}" fill-opacity=".08"/><path d="${path}" fill="none" stroke="${C.ok}" stroke-width="2.5" style="filter:drop-shadow(0 0 4px ${C.ok})"/>`;
+  if (empty !== null) svg += `<line x1="${X(empty)}" x2="${X(empty)}" y1="20" y2="150" stroke="${C.bad}" stroke-dasharray="3 3"/><text x="${X(empty) + (X(empty) > 240 ? -4 : 4)}" y="32" text-anchor="${X(empty) > 240 ? 'end' : 'start'}" font-size="11" font-weight="700" fill="${C.bad}">RECHARGE · DAY ${Math.floor(empty / 24) + 1}</text>`;
+  else svg += `<text x="325" y="32" text-anchor="end" font-size="11" font-weight="700" fill="${C.ok}">SUN KEEPS UP</text>`;
+  return `<svg viewBox="0 0 340 176" width="100%" class="vis">${svg}</svg>`;
 }
-function animateArcs() { requestAnimationFrame(() => document.querySelectorAll('.arc').forEach(el => { el.style.strokeDashoffset = el.dataset.c * (1 - el.dataset.f); })); }
+// C. Dial gauge. zones = [[from, to, color]] on a 0..1 scale.
+function dialSVG(frac, zones, big, sub) {
+  const cx = 80, cy = 88, r = 62, a = f => Math.PI * (1 - f), pt = (f, rr) => [cx + rr * Math.cos(a(f)), cy - rr * Math.sin(a(f))];
+  const arc = (f0, f1, col) => { const [x0, y0] = pt(f0, r), [x1, y1] = pt(f1, r); return `<path d="M${x0},${y0} A${r},${r} 0 0 1 ${x1},${y1}" fill="none" stroke="${col}" stroke-width="10" stroke-opacity=".85"/>`; };
+  let s = zones.map(([f0, f1, c]) => arc(f0, f1, c)).join('');
+  for (let i = 0; i <= 10; i++) { const [x0, y0] = pt(i / 10, r - 9), [x1, y1] = pt(i / 10, r - (i % 5 ? 13 : 17)); s += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${C.dim}" stroke-width="1.2"/>`; }
+  const [nx, ny] = pt(Math.max(0, Math.min(1, frac)), r - 12);
+  s += `<line class="needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${C.text}" stroke-width="3" stroke-linecap="round" style="filter:drop-shadow(0 0 4px ${C.cyan})"/><circle cx="${cx}" cy="${cy}" r="6" fill="${C.cyan}"/>`;
+  s += `<text x="${cx}" y="${cy + 21}" text-anchor="middle" font-size="14" font-weight="700" fill="${C.text}">${big}</text><text x="${cx}" y="${cy + 35}" text-anchor="middle" font-size="9" fill="${C.dim}" letter-spacing="1">${sub}</text>`;
+  return `<svg viewBox="0 0 160 128" width="100%" class="vis">${s}</svg>`;
+}
+const hogBar = (iconKey, name, wh, max, total, act = '') => `<div class="hog"${act}>${vi(iconKey, 28)}<div><div class="hogname">${esc(name)}</div><div class="bar"><i style="width:${max ? Math.max(1.5, wh / max * 100) : 0}%"></i></div></div><div class="hogval">${total ? Math.round(wh / total * 100) : 0}%<small>${wh >= 1000 ? kwh(wh) : Math.round(wh) + ' Wh'}</small></div></div>`;
 
 // ---------- plain-English help ----------
 // Every term the app uses, explained for someone who has never wired anything. Tap a (?) to read one.
@@ -209,13 +259,20 @@ const STEPS = [
 const DONE_STEPS = 2;
 
 function homeView() {
-  const z = sizing();
+  const z = sizing(); const st = z.st;
+  const loadPct = z.peakW / z.invW, sunPct = z.harvestWh / z.useWh;
+  const daysTxt = z.daysOff === Infinity ? '∞' : z.daysOff.toFixed(1);
   return head('Vengeance 39B12', `Boondock Power${ENV === 'test' ? '<span class="badge">Test</span>' : ''}`, `<button class="btn ghost sm" data-act="settings" aria-label="Settings">${ic('gear', 18)}</button>`) +
-    `<div class="card" style="margin-top:14px">${rings(z, innerWidth < 420 ? 150 : 200)}
-      <p class="small muted" style="margin:14px 0 0">The goal is to close all four rings. That means the sun refills what you use, the batteries last your whole trip, the inverter can handle everything at once, and every part is bought. For now these are planning numbers. Once the system is installed, we can hook up real battery readings.</p></div>
-    <button class="btn ghost full" data-act="learn" style="margin-bottom:12px">New to electrical? Learn the lingo</button>
+    `<h2>Power flow · a typical day ${tip('kwh')}</h2><div class="card">${flowSVG(z)}</div>
+    <h2>Battery over a trip ${tip('battery')}</h2><div class="card">${tripSVG(z)}
+      <div class="kpis"><div><b>${daysTxt}</b><span>days off-grid</span></div><div><b>${num(st.tripDays)}</b><span>day goal</span></div></div></div>
+    <h2>Gauges</h2><div class="card dials">
+      <div data-act="explain" data-k="inverter">${dialSVG(loadPct, [[0, .7, C.ok], [.7, .88, C.sun], [.88, 1, C.bad]], `${watts(z.peakW)}`, `OF ${watts(z.invW)} INVERTER`)}<div class="dlabel">Inverter load ${tip('inverter')}</div></div>
+      <div data-act="explain" data-k="sunhours">${dialSVG(Math.min(1, sunPct), [[0, .6, C.bad], [.6, .9, C.sun], [.9, 1, C.ok]], `${Math.round(sunPct * 100)}%`, 'OF USE FROM SUN')}<div class="dlabel">Sun keeps up ${tip('sunhours')}</div></div>
+    </div>
+    <button class="btn ghost full" data-act="learn" style="margin:4px 0 12px">${vi('bulb', 16)} Learn the lingo</button>
     <h2>Build plan</h2>
-    <div class="card" style="display:flex;flex-direction:column;gap:14px">${STEPS.map(([t, d], i) => `<div class="step"><span class="dot ${i < DONE_STEPS ? 'on' : i === DONE_STEPS ? 'now' : ''}">${i < DONE_STEPS ? '✓' : i + 1}</span><div><b>${t}</b><div class="small muted">${d}</div></div></div>`).join('')}</div>`;
+    <div class="card steps">${STEPS.map(([t], i) => `<div class="step"><span class="dot ${i < DONE_STEPS ? 'on' : i === DONE_STEPS ? 'now' : ''}">${i < DONE_STEPS ? '✓' : i + 1}</span><b>${t}</b></div>`).join('')}</div>`;
 }
 
 // Floor plan schematic, rear (ramp) on the left, front (pin box bedroom) on the right. 1 unit = 1 ft.
@@ -247,52 +304,65 @@ function rigView() {
 const CATS = ['Climate', 'Kitchen', 'Work', 'Entertainment', 'Lights and fans', 'Plumbing', 'Personal', 'Garage', 'Other'];
 function loadsView() {
   const loads = byKind('load'); const z = sizing(); const samples = loads.filter(l => l.data.src === 'sample');
-  const groups = CATS.map(c => [c, loads.filter(l => (CATS.includes(l.data.cat) ? l.data.cat : 'Other') === c)]).filter(g => g[1].length);
-  const hrs = h => h === 0 ? 'off' : h < 1 ? Math.round(h * 60) + ' min a day' : `${num(h)} hr${h === 1 ? '' : 's'} a day`;
-  const row = l => { const wh = loadWh(l); const q = num(l.data.qty || 1); const duty = num(l.data.duty ?? 100);
-    return `<div class="row" data-act="loadform" data-id="${l.id}"><div class="ti">${esc(l.title)}${l.data.src === 'sample' ? '<span class="tag">sample</span>' : ''}<div class="sub">${q > 1 ? q + ' of them · ' : ''}pulls ${watts(num(l.data.w))} · on ${hrs(num(l.data.h))}${duty < 100 ? ` · runs ${duty}% of that` : ''} · ${l.data.v === 'ac' ? 'wall outlet' : '12 volt'}</div></div><div class="num ${wh ? '' : 'dim'}">${wh >= 1000 ? kwh(wh) : Math.round(wh) + ' Wh'}</div></div>`; };
+  const total = loads.reduce((s, l) => s + loadWh(l), 0);
+  const groups = CATS.map(c => [c, loads.filter(l => (CATS.includes(l.data.cat) ? l.data.cat : 'Other') === c)]).filter(g => g[1].length)
+    .map(([c, ls]) => [c, ls, ls.reduce((s, l) => s + loadWh(l), 0)]).sort((a, b) => b[2] - a[2]);
+  const gmax = Math.max(...groups.map(g => g[2]), 1);
+  const open = S.openCat;
+  const chips = l => { const q = num(l.data.qty || 1), d = num(l.data.duty ?? 100);
+    return `<span class="mini">${vi('bolt', 12)}${q > 1 ? q + '×' : ''}${watts(num(l.data.w))}</span><span class="mini">⏱ ${num(l.data.h) < 1 && num(l.data.h) > 0 ? Math.round(num(l.data.h) * 60) + 'm' : num(l.data.h) + 'h'}</span>${d < 100 ? `<span class="mini">↻ ${d}%</span>` : ''}<span class="mini">${l.data.v === 'ac' ? vi('plug', 12) + '120V' : vi('batt', 12) + '12V'}</span>`; };
   return head('What uses power', 'Devices', `<button class="btn sm" data-act="loadform">+ Add</button>`) +
-    `<div class="stats" style="margin-top:14px"><div class="stat"><b>${kwh(z.useWh)}</b><span>used per day ${tip('kwh')}</span></div><div class="stat"><b>${kwh(z.acWh)}</b><span>wall-outlet things ${tip('v120')}</span></div><div class="stat"><b>${kwh(z.dcWh)}</b><span>12 volt things ${tip('v12')}</span></div><div class="stat"><b>${watts(z.peakW)}</b><span>on at the same time ${tip('peak')}</span></div></div>
-    <p class="small muted" style="margin:12px 2px 0">This is everything that uses electricity and how much it adds up to in a day. The number on the right of each item is its daily use. Tap any item to change it.</p>` +
-    groups.map(([c, ls]) => `<h2>${c} <span class="dim">${kwh(ls.reduce((s, l) => s + loadWh(l), 0))}</span></h2><div class="card flush">${ls.map(row).join('')}</div>`).join('') +
-    `<p class="small muted" style="margin:16px 4px">Daily numbers are a weekly average. They include the ${INV_IDLE_W} watts the inverter uses just by being on, plus about 10% lost turning battery power into wall-outlet power. Items tagged "sample" are typical gear we guessed at. Edit or remove them.</p>` +
-    (samples.length ? `<button class="btn ghost full" data-act="clearsamples">Remove all ${samples.length} sample items</button>` : '');
+    `<div class="kpis big"><div><b>${kwh(z.useWh)}</b><span>per day ${tip('kwh')}</span></div><div><b>${loads.length}</b><span>devices</span></div></div>
+    <h2>Power hogs · tap a group</h2>
+    <div class="card hogs">${groups.map(([c, ls, wh]) => `<div>${hogBar(CAT_ICON[c] || 'bolt', c, wh, gmax, total, ` data-act="opencat" data-v="${esc(c)}" style="cursor:pointer"`)}
+      ${open === c ? `<div class="devlist">${ls.slice().sort((a, b) => loadWh(b) - loadWh(a)).map(l => `<div class="dev" data-act="loadform" data-id="${l.id}"><div class="ti">${esc(l.title)}${l.data.src === 'sample' ? '<span class="tag">sample</span>' : ''}<div class="chips2">${chips(l)}</div></div><div class="num">${loadWh(l) >= 1000 ? kwh(loadWh(l)) : Math.round(loadWh(l)) + ' Wh'}</div></div>`).join('')}</div>` : ''}</div>`).join('')}</div>
+    <div class="legend2"><span>${vi('bolt', 12)} watts ${tip('watt')}</span><span>⏱ hours on</span><span>↻ % running ${tip('duty')}</span><span>${vi('plug', 12)} outlet / ${vi('batt', 12)} 12V ${tip('volt')}</span></div>` +
+    (samples.length ? `<button class="btn ghost full" style="margin-top:14px" data-act="clearsamples">Remove ${samples.length} sample items</button>` : '');
 }
 
 function systemView() {
   const z = sizing(); const st = z.st;
-  const chip = (k, [label, h]) => `<button class="chip ${st.season === k ? 'on' : ''}" data-act="season" data-v="${k}">${label} · ${h} sun hrs</button>`;
-  const line = (k, v, sub = '', g = '') => `<div class="row"><div class="ti">${k}${g ? tip(g) : ''}${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="num" style="text-align:right">${v}</div></div>`;
-  return head('What to buy (first draft)', 'System') +
-    `<p class="small muted" style="margin:10px 2px 12px">Based on your devices, this is roughly the gear you need. Pick a season, because winter has less sun, so it needs more. Tap any <span class="tip" style="pointer-events:none">?</span> to learn what a part does.</p>
-    <div class="chips">${Object.entries(SEASONS).map(e => chip(...e)).join('')}</div>
-    <div class="card flush">
-      ${line('Batteries', kwh(z.battWh), `Stores power for night and cloudy days. ${z.battModules} lithium batteries on a 48 volt system, about ${z.battModules * 95} lb total. Enough for ${st.reserveDays} days with no sun.`, 'battery')}
-      ${line('Solar panels', watts(z.solarW), `Refills the batteries from the sun. ${z.panels} roof panels at ${z.panelW} watts each${z.roofLimited ? ', which is as many as the roof fits' : ''}.`, 'solar')}
-      ${line('Charge controller', `${z.mpptA} amp`, 'Sits between the panels and the batteries and charges them safely.', 'controller')}
-      ${line('Inverter / charger', watts(z.invW), `Turns battery power into wall-outlet power. Sized for the ${watts(z.peakW)} you might run at once, plus a cushion. It also charges the batteries at campgrounds.`, 'inverter')}
-      ${line('Truck charger', 'DC-DC', 'Charges the RV batteries from the truck while you drive.', 'dcdc')}
+  const chip = (k, [label, h]) => `<button class="chip ${st.season === k ? 'on' : ''}" data-act="season" data-v="${k}">${vi('sun', 13)} ${label}</button>`;
+  const part = (icon, col, name, val, qty, g) => `<div class="part" data-act="explain" data-k="${g}"><div class="picon" style="color:${col};border-color:${col};box-shadow:0 0 12px ${col}55">${vi(icon, 30)}</div><div class="pname">${name}</div><div class="pval">${val}</div><div class="pqty">${qty}</div><span class="tip" aria-hidden="true">?</span></div>`;
+  return head('What to buy · draft', 'System') +
+    `<div class="chips" style="margin-top:12px">${Object.entries(SEASONS).map(e => chip(...e)).join('')}</div>
+    <div class="parts">
+      ${part('batt', C.ok, 'Batteries', kwh(z.battWh), `${z.battModules} × 48V · ~${z.battModules * 95} lb`, 'battery')}
+      ${part('sun', C.sun, 'Solar panels', watts(z.solarW), `${z.panels} × ${z.panelW}W`, 'solar')}
+      ${part('ctrl', C.cyan, 'Charge controller', `${z.mpptA} A`, 'MPPT', 'controller')}
+      ${part('wave', C.cyan, 'Inverter / charger', watts(z.invW), '120V + shore charging', 'inverter')}
+      ${part('truck', C.dim, 'Truck charger', 'DC-DC', 'charges while driving', 'dcdc')}
+      ${part('fuse', C.pink, 'Wires + fuses', 'Step 4', 'sized in wiring', 'amp')}
     </div>
     <h2>A typical day</h2>
-    <div class="card flush">
-      ${line('You use', kwh(z.useWh), 'Everything on the Devices tab added up', 'kwh')}
-      ${line('The sun puts back', kwh(z.harvestWh), `${z.sun} hours of strong sun, minus about 25% real-world losses`, 'sunhours')}
-      ${line(z.netWh > 0 ? 'Batteries go down by' : 'Extra the sun makes', kwh(Math.abs(z.netWh)), z.netWh > 0 ? 'Each day the sun can’t fully keep up' : 'The sun more than keeps up')}
-      ${line('Days before you need to recharge', z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1), `Your goal: ${num(st.tripDays)} days. Using less power, driving, or a campground night all buy more days.`)}
+    <div class="card">
+      <div class="cmp"><span>${vi('house', 16, C.cyan)} Use</span><div class="bar"><i style="width:100%"></i></div><b>${kwh(z.useWh)}</b></div>
+      <div class="cmp"><span>${vi('sun', 16, C.sun)} Sun</span><div class="bar sunbar"><i style="width:${Math.min(100, z.harvestWh / z.useWh * 100)}%"></i></div><b>${kwh(z.harvestWh)}</b></div>
+      <div class="cmp"><span>${vi('batt', 16, C.ok)} Lasts</span><div class="bar okbar"><i style="width:${z.daysOff === Infinity ? 100 : Math.min(100, z.daysOff / num(st.tripDays) * 100)}%"></i></div><b>${z.daysOff === Infinity ? '∞' : z.daysOff.toFixed(1) + ' d'}</b></div>
     </div>
     <h2>Your settings</h2>
     <form id="setForm" class="card">
-      <div class="two"><label>Days you want to stay off-grid<input id="s_trip" inputmode="decimal" value="${esc(st.tripDays)}"></label><label>Days of no-sun backup ${tip('reserve')}<input id="s_res" inputmode="decimal" value="${esc(st.reserveDays)}"></label></div>
-      <div class="two"><label>Max solar the roof fits (watts)<input id="s_roof" inputmode="numeric" value="${esc(st.roofMaxW)}"></label><label>Watts per panel<input id="s_panel" inputmode="numeric" value="${esc(st.panelW)}"></label></div>
+      <div class="two"><label>Days off-grid goal<input id="s_trip" inputmode="decimal" value="${esc(st.tripDays)}"></label><label>No-sun backup days ${tip('reserve')}<input id="s_res" inputmode="decimal" value="${esc(st.reserveDays)}"></label></div>
+      <div class="two"><label>Roof solar max (W)<input id="s_roof" inputmode="numeric" value="${esc(st.roofMaxW)}"></label><label>Watts per panel<input id="s_panel" inputmode="numeric" value="${esc(st.panelW)}"></label></div>
       <button class="btn full">Save</button>
     </form>
-    <p class="small muted" style="margin:10px 4px">For reference, most families boondock 3 to 7 days at a time. Fresh water and full tanks usually end the trip before power does. Exact brands, wires and fuses come in the next steps.</p>`;
+    <p class="small dim" style="margin:8px 4px">Tap any part to learn what it does. Exact brands come next.</p>`;
+}
+
+function costsView() {
+  const z = sizing(); const parts = byKind('part');
+  const planned = [['batt', 'Batteries'], ['sun', 'Solar panels'], ['ctrl', 'Charge controller'], ['wave', 'Inverter / charger'], ['truck', 'Truck charger'], ['gauge', 'Battery monitor'], ['wire', 'Wire'], ['fuse', 'Fuses + breakers'], ['bolt', 'Mounts + misc']];
+  return head('Money', 'Costs') +
+    `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b class="gt">Build budget</b><span class="num">${money(z.spent)} / ${z.planned ? money(z.planned) : '—'}</span></div>
+      <div class="seg">${planned.map(([k, n], i) => `<i title="${n}">${vi(k, 18)}</i>`).join('')}</div>
+      <p class="small dim" style="margin:10px 0 0">One block per part. Blocks light up as you buy them.</p></div>
+    ${soon('Coming in step 5', 'Paste a product link to plan a purchase, then log what you paid.')}`;
 }
 
 const VIEWS = {
   home: homeView, rig: rigView, loads: loadsView, system: systemView, learn: learnView,
   wiring: () => head('How it connects', 'Wiring') + soon('Coming in step 4', 'The full buildout drawn on your floor plan: equipment locations, wire runs, gauges, fuses and breakers.'),
-  costs: () => head('Money', 'Costs') + soon('Coming in step 5', 'Paste a product link to plan a purchase, then log what you paid.'),
+  costs: costsView,
   settings: () => head('Settings', 'Account', `<button class="btn ghost sm" data-act="tab" data-v="home">Done</button>`) +
     `<div class="card flush"><div class="row"><div class="ti">Signed in as<div class="sub">${esc(S.user ? S.user.email : 'This device only')}</div></div>${sb ? '<button class="btn ghost sm" data-act="signout">Sign out</button>' : ''}</div>
      <div class="row"><div class="ti">Version<div class="sub">${esc(BP.version)} · ${ENV === 'test' ? 'test data' : 'live data'}</div></div></div></div>`,
@@ -346,7 +416,6 @@ function render() {
   const v = S.view || S.tab;
   app.innerHTML = `<div class="wrap">${(VIEWS[v] || VIEWS.home)()}</div>`;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === S.tab && !S.view));
-  animateArcs();
 }
 
 let toastT;
@@ -359,6 +428,7 @@ document.addEventListener('click', e => {
   switch (d.act) {
     case 'tab': S.tab = d.v; S.view = null; lsSet('bp-tab', d.v); render(); $('app').scrollTop = 0; break;
     case 'settings': S.view = 'settings'; render(); break;
+    case 'opencat': S.openCat = S.openCat === d.v ? null : d.v; render(); break;
     case 'learn': S.view = 'learn'; render(); $('app').scrollTop = 0; break;
     case 'explain': e.stopPropagation(); openExplain(d.k); return;
     case 'closesheet': closeSheet(); break;
