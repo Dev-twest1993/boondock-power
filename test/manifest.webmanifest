@@ -1,0 +1,13 @@
+{
+  "name": "Boondock Power (test)",
+  "short_name": "Power Test",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17122A",
+  "theme_color": "#17122A",
+  "icons": [
+    {"src": "../icon-180-test.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "../icon-512-test.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
