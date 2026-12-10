@@ -142,12 +142,12 @@ function sizing() {
 const RCOL = { energy: '#FFC83D', days: '#39FF88', inverter: '#00E5FF', budget: '#FF5FD2' };
 const lite = (hex, a) => { const n = parseInt(hex.slice(1), 16), m = x => Math.round(x + (255 - x) * a); return `rgb(${m(n >> 16)},${m(n >> 8 & 255)},${m(n & 255)})`; };
 function ringData(z) {
-  const daysTxt = z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1) + ' days';
+  const daysTxt = z.daysOff === Infinity ? 'as long as you want' : z.daysOff.toFixed(1) + ' days';
   return [
-    ['energy', 'Daily energy', Math.min(1, z.harvestWh / z.useWh), `${kwh(z.harvestWh)} sun / ${kwh(z.useWh)} used`],
-    ['days', 'Days off-grid', z.daysOff === Infinity ? 1 : Math.min(1, z.daysOff / num(z.st.tripDays)), `${daysTxt} / goal ${num(z.st.tripDays)}`],
-    ['inverter', 'Inverter load', z.peakW ? Math.min(1, z.invW / z.peakW) : 1, `${watts(z.peakW)} at once / ${watts(z.invW)}`],
-    ['budget', 'Budget', z.planned ? Math.min(1, z.spent / z.planned) : 0, z.parts ? `${money(z.spent)} / ${money(z.planned)}` : 'No parts yet'],
+    ['energy', 'Sun keeps up', Math.min(1, z.harvestWh / z.useWh), `Sun refills ${kwh(z.harvestWh)} of the ${kwh(z.useWh)} you use a day`, 'kwh'],
+    ['days', 'Days off-grid', z.daysOff === Infinity ? 1 : Math.min(1, z.daysOff / num(z.st.tripDays)), `Batteries last ${daysTxt} (goal ${num(z.st.tripDays)})`, 'battery'],
+    ['inverter', 'Inverter can handle it', z.peakW ? Math.min(1, z.invW / z.peakW) : 1, `Handles ${watts(z.invW)}, you might use ${watts(z.peakW)} at once`, 'inverter'],
+    ['budget', 'Bought', z.planned ? Math.min(1, z.spent / z.planned) : 0, z.parts ? `${money(z.spent)} spent of ${money(z.planned)} planned` : 'No parts added yet', ''],
   ];
 }
 function rings(z, size = 220) {
@@ -158,10 +158,42 @@ function rings(z, size = 220) {
     return `<circle cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="${RCOL[k]}" stroke-opacity=".16" stroke-width="${stroke}"/>` +
       `<circle class="arc" style="filter:drop-shadow(0 0 3px ${RCOL[k]}) drop-shadow(0 0 8px ${RCOL[k]});transition-delay:${i * 120}ms" data-f="${Math.max(f, .001)}" data-c="${c}" cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="url(#g-${k}-${size})" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c}"/>`;
   }).join('');
-  const legend = rows.map(([k, name, f, txt]) => `<div class="lg"><i style="background:${RCOL[k]}"></i><div><b>${name}</b><span>${txt}</span></div><em class="${f >= 1 ? 'ok' : k === 'budget' ? '' : 'warn'}">${Math.round(f * 100)}%</em></div>`).join('');
+  const legend = rows.map(([k, name, f, txt, g]) => `<div class="lg"><i style="background:${RCOL[k]}"></i><div><b>${name}${g ? tip(g) : ''}</b><span>${txt}</span></div><em class="${f >= 1 ? 'ok' : k === 'budget' ? '' : 'warn'}">${Math.round(f * 100)}%</em></div>`).join('');
   return `<div class="ringrow"><span class="ringwrap" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><defs>${defs}</defs>${svg}</svg><span class="mid"><b>${rows.filter(r => r[2] >= 1).length}/4</b><span>closed</span></span></span><div class="lgcol">${legend}</div></div>`;
 }
 function animateArcs() { requestAnimationFrame(() => document.querySelectorAll('.arc').forEach(el => { el.style.strokeDashoffset = el.dataset.c * (1 - el.dataset.f); })); }
+
+// ---------- plain-English help ----------
+// Every term the app uses, explained for someone who has never wired anything. Tap a (?) to read one.
+const GLOSS = {
+  watt: ['Watts (W)', 'How hard something is pulling power right now. A phone charger pulls about 20 watts. A microwave pulls about 1,500. 1,000 watts is 1 kilowatt (kW).', 'Bigger watts means it drains the battery faster while it is on.'],
+  kwh: ['Kilowatt-hours (kWh)', 'How much power gets used over time. It is watts multiplied by hours. A 1,000 watt coffee maker running for 1 hour uses 1 kWh. Think of it like gallons of gas, where watts are how fast the engine burns it.', 'Your batteries hold a set number of kWh, and the sun refills some each day. This is the number that decides how long you can stay off-grid.'],
+  volt: ['Volts (V)', 'The "pressure" of electricity. RVs have two kinds of power: 12 volt (like a car battery) and 120 volt (like the outlets in a house).', 'It tells you whether a device runs straight off the battery or needs the inverter.'],
+  amp: ['Amps (A)', 'How much electricity flows through a wire. Watts = amps × volts. Device labels often show amps instead of watts.', 'Amps decide how thick the wires and how big the fuses need to be. More amps means thicker wire.'],
+  v120: ['120 volt devices', 'Anything that plugs into a regular wall outlet: TV, microwave, laptop charger, coffee maker. Off-grid, these run through the inverter, which turns battery power into wall-outlet power.', 'The inverter wastes about 10% doing that, so the app adds that loss in.'],
+  v12: ['12 volt devices', 'Things the RV runs straight off the battery: lights, water pump, vent fans, furnace fan, slide motors.', 'These are efficient because they skip the inverter.'],
+  battery: ['Battery bank', 'A group of batteries wired together to store power. It is your energy "gas tank" for nights, cloudy days and mornings.', 'The bigger the bank, the longer you can go without sun. Batteries are also heavy and pricey, so we size it to what you need.'],
+  lithium: ['Lithium (LiFePO4) batteries', 'The modern RV battery. "LiFePO4" is lithium iron phosphate, the safest lithium type. They are lighter than old lead-acid batteries, last 10+ years, and can use about 90% of their stored power.', 'This is what you want for boondocking. Old-style batteries should only use about half their power.'],
+  v48: ['48 volt system', 'Wiring the batteries to 48 volts instead of 12. Same power, but a quarter of the amps.', 'Fewer amps means thinner, cheaper, safer wires. For a system this size, 48 volt is the standard choice.'],
+  solar: ['Solar panels', 'Panels on the roof that turn sunlight into power to refill the batteries. They are rated in watts, for example 400 W per panel in full sun.', 'How much roof you can cover decides how much you can refill each day.'],
+  sunhours: ['Sun hours', 'Not hours of daylight. It is how many hours of strong, full-power sun you effectively get. Georgia in summer gets about 5. Winter is closer to 3.', 'Panels make their rated watts only in full sun, so we multiply by sun hours, then subtract about 25% for heat, dust and wiring losses.'],
+  controller: ['Charge controller (MPPT)', 'The box between the solar panels and the batteries. It safely turns panel power into the right voltage to charge the batteries. MPPT (maximum power point tracking) is the efficient type that squeezes the most from your panels.', 'Without one, panels would overcharge or damage the batteries. It is rated in amps.'],
+  inverter: ['Inverter / charger', 'Two jobs in one box. Off-grid, it turns battery power (DC) into wall-outlet power (120 V AC) for your TV, fridge and microwave. Plugged in at a campground, it charges the batteries from shore power.', 'It must be big enough for everything running at the same moment, or it shuts off.'],
+  shore: ['Shore power', 'Plugging the RV into a campground pedestal with its big power cord. Yours is a 50 amp hookup, the bigger kind.', 'When plugged in, everything runs from the campground and the batteries refill.'],
+  converter: ['Converter', 'The RV’s factory charger. It turns shore power into 12 volt power to run lights and charge the old battery. Yours is 100 amp.', 'The new inverter/charger usually takes over this job.'],
+  dcdc: ['DC-DC charger', 'A charger that uses your truck’s alternator to charge the RV batteries while you drive.', 'Driving days become charging days, which helps on cloudy stretches.'],
+  peak: ['Running at the same time', 'The total watts of everything that could be on at once, such as the fridge, the microwave and the AC together.', 'The inverter has a maximum. Go over it and it shuts off, so we size the inverter for this number plus a 25% cushion.'],
+  duty: ['% of time drawing', 'Some things switch themselves on and off. A fridge compressor might run 40% of the time it is plugged in. Lights and laptops are 100%.', 'This keeps us from overcounting the power used by fridges, ACs and other cycling appliances.'],
+  reserve: ['No-sun reserve', 'How many days the batteries should carry you if the sun barely shows up.', 'More reserve means more batteries: more weight, more cost and more peace of mind.'],
+  dc: ['AC vs DC', 'Two kinds of electricity. DC (direct current) is what batteries and solar panels make. AC (alternating current) is what wall outlets use. This is different from the air conditioner, which is also called AC.', 'The inverter turns DC into AC. Every conversion loses a little power.'],
+};
+const tip = k => GLOSS[k] ? `<button type="button" class="tip" data-act="explain" data-k="${k}" aria-label="What is ${esc(GLOSS[k][0])}?">?</button>` : '';
+function openExplain(k) { const [t, what, why] = GLOSS[k]; openSheet(`<div class="sheethead"><b>${esc(t)}</b><button type="button" class="btn ghost sm" data-act="closesheet">Got it</button></div><p class="explain">${esc(what)}</p><h2>Why it matters</h2><p class="explain">${esc(why)}</p>`); }
+function learnView() {
+  return head('Plain English', 'Learn the lingo', `<button class="btn ghost sm" data-act="tab" data-v="home">Done</button>`) +
+    `<p class="small muted" style="margin:10px 2px 14px">Every term in this app, explained. You'll also see a <span class="tip" style="pointer-events:none">?</span> next to these words anywhere they appear. Tap it to read the explanation.</p>` +
+    Object.entries(GLOSS).map(([k, [t, what, why]]) => `<div class="card"><b class="gt">${esc(t)}</b><p class="explain">${esc(what)}</p><p class="explain dim"><b class="muted">Why it matters:</b> ${esc(why)}</p></div>`).join('');
+}
 
 // ---------- views ----------
 const TABS = [['home', 'Home'], ['rig', 'Rig'], ['loads', 'Devices'], ['system', 'System'], ['wiring', 'Wiring'], ['costs', 'Costs']];
@@ -180,8 +212,8 @@ function homeView() {
   const z = sizing();
   return head('Vengeance 39B12', `Boondock Power${ENV === 'test' ? '<span class="badge">Test</span>' : ''}`, `<button class="btn ghost sm" data-act="settings" aria-label="Settings">${ic('gear', 18)}</button>`) +
     `<div class="card" style="margin-top:14px">${rings(z, innerWidth < 420 ? 150 : 200)}
-      <p class="small muted" style="margin:14px 0 0">Close all four rings and the system is done: the sun covers your day, the batteries last the trip, the inverter handles the peak, and everything is bought. Rings show the plan until a battery monitor is connected.</p></div>
-    ${z.netWh > 0 ? `<div class="card warnbox"><b>Solar falls ${kwh(z.netWh)} short each day.</b> ${z.roofLimited ? `You'd need about ${watts(z.needSolarW)} of panels, but the roof fits about ${watts(num(z.st.roofMaxW))}. ` : ''}The battery covers the gap for ${z.daysOff.toFixed(1)} days. See <a href="#" data-act="tab" data-v="system">System</a> for ways to close it.</div>` : ''}
+      <p class="small muted" style="margin:14px 0 0">The goal is to close all four rings. That means the sun refills what you use, the batteries last your whole trip, the inverter can handle everything at once, and every part is bought. For now these are planning numbers. Once the system is installed, we can hook up real battery readings.</p></div>
+    <button class="btn ghost full" data-act="learn" style="margin-bottom:12px">New to electrical? Learn the lingo</button>
     <h2>Build plan</h2>
     <div class="card" style="display:flex;flex-direction:column;gap:14px">${STEPS.map(([t, d], i) => `<div class="step"><span class="dot ${i < DONE_STEPS ? 'on' : i === DONE_STEPS ? 'now' : ''}">${i < DONE_STEPS ? '✓' : i + 1}</span><div><b>${t}</b><div class="small muted">${d}</div></div></div>`).join('')}</div>`;
 }
@@ -205,10 +237,10 @@ function rigView() {
       <div class="planwrap">${floorPlan()}</div><p class="small dim" style="margin:6px 0 0">Not to scale. Rear ramp on the left, front bedroom on the right.</p></div>
     <h2>Specs that matter for power</h2>
     <div class="card flush">${[
-      ['Shore power', '50 amp'], ['Stock converter', '100 amp'], ['Solar', 'Factory solar prep'], ['Power management', 'Load monitor built in'],
-      ['Air conditioners', '2 on the roof'], ['Fridge', '20 cu ft residential (runs on inverter)'], ['Generator', 'None planned (space goes to batteries)'],
+      ['Shore power ' + tip('shore'), '50 amp plug (the big campground hookup)'], ['Factory charger ' + tip('converter'), '100 amp converter'], ['Solar ' + tip('solar'), 'Pre-wired for roof panels'], ['Power management', 'Built-in monitor that protects against overloads'],
+      ['Air conditioners', '2 on the roof'], ['Fridge', 'House-style 20 cu ft (needs the inverter running)'], ['Generator', 'None planned (space goes to batteries)'],
       ['Furnace', '42,000 BTU propane'], ['Water heater', '10 gal gas/electric'], ['Tanks', '100 fresh · 80 gray · 80 black'],
-      ['Slides', '3, hydraulic'], ['Cargo capacity', '3,171 lb (batteries and panels count)']
+      ['Slides', '3, hydraulic'], ['Cargo capacity', '3,171 lb you can add (batteries and panels count toward it)']
     ].map(([k, v]) => `<div class="row"><div class="ti">${k}</div><div class="small muted" style="text-align:right">${v}</div></div>`).join('')}</div>`;
 }
 
@@ -216,48 +248,49 @@ const CATS = ['Climate', 'Kitchen', 'Work', 'Entertainment', 'Lights and fans', 
 function loadsView() {
   const loads = byKind('load'); const z = sizing(); const samples = loads.filter(l => l.data.src === 'sample');
   const groups = CATS.map(c => [c, loads.filter(l => (CATS.includes(l.data.cat) ? l.data.cat : 'Other') === c)]).filter(g => g[1].length);
-  const row = l => { const wh = loadWh(l); const q = num(l.data.qty || 1);
-    return `<div class="row" data-act="loadform" data-id="${l.id}"><div class="ti">${esc(l.title)}${l.data.src === 'sample' ? '<span class="tag">sample</span>' : ''}<div class="sub">${q > 1 ? q + ' × ' : ''}${watts(num(l.data.w))} · ${num(l.data.h)} h/day${num(l.data.duty ?? 100) < 100 ? ` · ${num(l.data.duty)}% on` : ''} · ${l.data.v === 'ac' ? '120 V' : '12 V'}</div></div><div class="num ${wh ? '' : 'dim'}">${wh >= 1000 ? kwh(wh) : Math.round(wh) + ' Wh'}</div></div>`; };
+  const hrs = h => h === 0 ? 'off' : h < 1 ? Math.round(h * 60) + ' min a day' : `${num(h)} hr${h === 1 ? '' : 's'} a day`;
+  const row = l => { const wh = loadWh(l); const q = num(l.data.qty || 1); const duty = num(l.data.duty ?? 100);
+    return `<div class="row" data-act="loadform" data-id="${l.id}"><div class="ti">${esc(l.title)}${l.data.src === 'sample' ? '<span class="tag">sample</span>' : ''}<div class="sub">${q > 1 ? q + ' of them · ' : ''}pulls ${watts(num(l.data.w))} · on ${hrs(num(l.data.h))}${duty < 100 ? ` · runs ${duty}% of that` : ''} · ${l.data.v === 'ac' ? 'wall outlet' : '12 volt'}</div></div><div class="num ${wh ? '' : 'dim'}">${wh >= 1000 ? kwh(wh) : Math.round(wh) + ' Wh'}</div></div>`; };
   return head('What uses power', 'Devices', `<button class="btn sm" data-act="loadform">+ Add</button>`) +
-    `<div class="stats" style="margin-top:14px"><div class="stat"><b>${kwh(z.useWh)}</b><span>per day from battery</span></div><div class="stat"><b>${kwh(z.acWh)}</b><span>120 V devices</span></div><div class="stat"><b>${kwh(z.dcWh)}</b><span>12 V devices</span></div><div class="stat"><b>${watts(z.peakW)}</b><span>running at once</span></div></div>` +
+    `<div class="stats" style="margin-top:14px"><div class="stat"><b>${kwh(z.useWh)}</b><span>used per day ${tip('kwh')}</span></div><div class="stat"><b>${kwh(z.acWh)}</b><span>wall-outlet things ${tip('v120')}</span></div><div class="stat"><b>${kwh(z.dcWh)}</b><span>12 volt things ${tip('v12')}</span></div><div class="stat"><b>${watts(z.peakW)}</b><span>on at the same time ${tip('peak')}</span></div></div>
+    <p class="small muted" style="margin:12px 2px 0">This is everything that uses electricity and how much it adds up to in a day. The number on the right of each item is its daily use. Tap any item to change it.</p>` +
     groups.map(([c, ls]) => `<h2>${c} <span class="dim">${kwh(ls.reduce((s, l) => s + loadWh(l), 0))}</span></h2><div class="card flush">${ls.map(row).join('')}</div>`).join('') +
-    `<p class="small muted" style="margin:16px 4px">Per-day numbers are averaged over a week, including the inverter's own ${INV_IDLE_W} W idle draw. Tap any device to change it.</p>` +
-    (samples.length ? `<button class="btn ghost full" data-act="clearsamples">Remove all ${samples.length} sample devices</button>` : '');
+    `<p class="small muted" style="margin:16px 4px">Daily numbers are a weekly average. They include the ${INV_IDLE_W} watts the inverter uses just by being on, plus about 10% lost turning battery power into wall-outlet power. Items tagged "sample" are typical gear we guessed at. Edit or remove them.</p>` +
+    (samples.length ? `<button class="btn ghost full" data-act="clearsamples">Remove all ${samples.length} sample items</button>` : '');
 }
 
 function systemView() {
   const z = sizing(); const st = z.st;
-  const chip = (k, [label, h]) => `<button class="chip ${st.season === k ? 'on' : ''}" data-act="season" data-v="${k}">${label} · ${h} h sun</button>`;
-  const line = (k, v, sub = '') => `<div class="row"><div class="ti">${k}${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="num" style="text-align:right">${v}</div></div>`;
-  return head('Draft sizing', 'System') +
-    `<div class="chips" style="margin-top:12px">${Object.entries(SEASONS).map(e => chip(...e)).join('')}</div>
+  const chip = (k, [label, h]) => `<button class="chip ${st.season === k ? 'on' : ''}" data-act="season" data-v="${k}">${label} · ${h} sun hrs</button>`;
+  const line = (k, v, sub = '', g = '') => `<div class="row"><div class="ti">${k}${g ? tip(g) : ''}${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="num" style="text-align:right">${v}</div></div>`;
+  return head('What to buy (first draft)', 'System') +
+    `<p class="small muted" style="margin:10px 2px 12px">Based on your devices, this is roughly the gear you need. Pick a season, because winter has less sun, so it needs more. Tap any <span class="tip" style="pointer-events:none">?</span> to learn what a part does.</p>
+    <div class="chips">${Object.entries(SEASONS).map(e => chip(...e)).join('')}</div>
     <div class="card flush">
-      ${line('Battery bank', `${kwh(z.battWh)}`, `${z.battModules} × 48 V 100 Ah lithium (${MODULE_KWH} kWh each) · about ${z.battModules * 95} lb · ${st.reserveDays} days of use with no sun`)}
-      ${line('Solar', watts(z.solarW), `${z.panels} × ${z.panelW} W panels${z.roofLimited ? ` · roof-limited (you'd need ${watts(z.needSolarW)})` : ''}`)}
-      ${line('Charge controller', `${z.mpptA} A`, 'MPPT on the 48 V bank')}
-      ${line('Inverter / charger', watts(z.invW), `Covers ${watts(z.peakW)} running at once + 25%. Also charges from shore power.`)}
-      ${line('Truck charging', 'DC-DC charger', 'Charges from the truck while driving')}
+      ${line('Batteries', kwh(z.battWh), `Stores power for night and cloudy days. ${z.battModules} lithium batteries on a 48 volt system, about ${z.battModules * 95} lb total. Enough for ${st.reserveDays} days with no sun.`, 'battery')}
+      ${line('Solar panels', watts(z.solarW), `Refills the batteries from the sun. ${z.panels} roof panels at ${z.panelW} watts each${z.roofLimited ? ', which is as many as the roof fits' : ''}.`, 'solar')}
+      ${line('Charge controller', `${z.mpptA} amp`, 'Sits between the panels and the batteries and charges them safely.', 'controller')}
+      ${line('Inverter / charger', watts(z.invW), `Turns battery power into wall-outlet power. Sized for the ${watts(z.peakW)} you might run at once, plus a cushion. It also charges the batteries at campgrounds.`, 'inverter')}
+      ${line('Truck charger', 'DC-DC', 'Charges the RV batteries from the truck while you drive.', 'dcdc')}
     </div>
-    <h2>Daily balance</h2>
+    <h2>A typical day</h2>
     <div class="card flush">
-      ${line('Used from battery', kwh(z.useWh))}
-      ${line('Solar brings in', kwh(z.harvestWh), `${z.sun} sun hours × ${Math.round(SOLAR_DERATE * 100)}% real-world`)}
-      ${line(z.netWh > 0 ? 'Shortfall per day' : 'Surplus per day', kwh(Math.abs(z.netWh)))}
-      ${line('Days off-grid', z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1), `Goal: ${num(st.tripDays)} days`)}
+      ${line('You use', kwh(z.useWh), 'Everything on the Devices tab added up', 'kwh')}
+      ${line('The sun puts back', kwh(z.harvestWh), `${z.sun} hours of strong sun, minus about 25% real-world losses`, 'sunhours')}
+      ${line(z.netWh > 0 ? 'Batteries go down by' : 'Extra the sun makes', kwh(Math.abs(z.netWh)), z.netWh > 0 ? 'Each day the sun can’t fully keep up' : 'The sun more than keeps up')}
+      ${line('Days before you need to recharge', z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1), `Your goal: ${num(st.tripDays)} days. Using less power, driving, or a campground night all buy more days.`)}
     </div>
-    ${z.netWh > 0 ? `<div class="card warnbox"><b>Honest take:</b> running AC most of the day is the hard part. One 15,000 BTU AC uses ${kwh(DEFAULT_LOADS[0][3].w * 16 * .55)} a day, more than a full roof of solar makes in a Georgia summer. Ways to close the gap:
-      <ul><li>Run the AC fewer hours, or pre-cool while the sun is strongest</li><li>Add portable ground panels</li><li>Charge from the truck on driving days with a DC-DC charger</li><li>Carry a small portable inverter generator for heat waves</li><li>Plan a campground night every few days to top up</li></ul></div>` : ''}
-    <h2>Settings</h2>
+    <h2>Your settings</h2>
     <form id="setForm" class="card">
-      <div class="two"><label>Trip goal (days)<input id="s_trip" inputmode="decimal" value="${esc(st.tripDays)}"></label><label>No-sun reserve (days)<input id="s_res" inputmode="decimal" value="${esc(st.reserveDays)}"></label></div>
-      <div class="two"><label>Roof space for solar (W)<input id="s_roof" inputmode="numeric" value="${esc(st.roofMaxW)}"></label><label>Panel size (W)<input id="s_panel" inputmode="numeric" value="${esc(st.panelW)}"></label></div>
-      <button class="btn full">Save settings</button>
+      <div class="two"><label>Days you want to stay off-grid<input id="s_trip" inputmode="decimal" value="${esc(st.tripDays)}"></label><label>Days of no-sun backup ${tip('reserve')}<input id="s_res" inputmode="decimal" value="${esc(st.reserveDays)}"></label></div>
+      <div class="two"><label>Max solar the roof fits (watts)<input id="s_roof" inputmode="numeric" value="${esc(st.roofMaxW)}"></label><label>Watts per panel<input id="s_panel" inputmode="numeric" value="${esc(st.panelW)}"></label></div>
+      <button class="btn full">Save</button>
     </form>
-    <p class="small muted" style="margin:10px 4px">Most families boondock 3 to 7 days at a stretch. Water and tanks usually run out before power, and public land often limits stays to 14 days. This is a first draft. Exact parts, wire sizes and fuses come in the next steps.</p>`;
+    <p class="small muted" style="margin:10px 4px">For reference, most families boondock 3 to 7 days at a time. Fresh water and full tanks usually end the trip before power does. Exact brands, wires and fuses come in the next steps.</p>`;
 }
 
 const VIEWS = {
-  home: homeView, rig: rigView, loads: loadsView, system: systemView,
+  home: homeView, rig: rigView, loads: loadsView, system: systemView, learn: learnView,
   wiring: () => head('How it connects', 'Wiring') + soon('Coming in step 4', 'The full buildout drawn on your floor plan: equipment locations, wire runs, gauges, fuses and breakers.'),
   costs: () => head('Money', 'Costs') + soon('Coming in step 5', 'Paste a product link to plan a purchase, then log what you paid.'),
   settings: () => head('Settings', 'Account', `<button class="btn ghost sm" data-act="tab" data-v="home">Done</button>`) +
@@ -274,11 +307,11 @@ function openLoadForm(id) {
     <div class="sheethead"><b>${l ? 'Edit device' : 'Add a device'}</b><button type="button" class="btn ghost sm" data-act="closesheet">Cancel</button></div>
     <label>Name<input id="l_name" value="${esc(l ? l.title : '')}" placeholder="e.g. Air fryer" required></label>
     <div class="two"><label>Group<select id="l_cat">${CATS.map(c => `<option${c === d.cat ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
-      <label>Power<select id="l_v"><option value="ac"${d.v === 'ac' ? ' selected' : ''}>120 V outlet</option><option value="dc"${d.v !== 'ac' ? ' selected' : ''}>12 V</option></select></label></div>
-    <div class="two"><label>Watts each<input id="l_w" inputmode="decimal" value="${esc(d.w)}" placeholder="On the label"></label><label>How many<input id="l_qty" inputmode="numeric" value="${esc(d.qty || 1)}"></label></div>
-    <div class="two"><label>Hours on per day<input id="l_h" inputmode="decimal" value="${esc(d.h)}"></label><label>% of time drawing<input id="l_duty" inputmode="decimal" value="${esc(d.duty ?? 100)}"></label></div>
-    <p class="small dim" style="margin:-4px 0 12px">Only amps on the label? Watts = amps × volts (120 or 12). Fridges and ACs cycle, so they draw about 40 to 60% of the time.</p>
-    <label class="toggle"><input type="checkbox" id="l_peak"${d.peak ? ' checked' : ''}> Often runs at the same time as the AC (counts toward inverter size)</label>
+      <label>Plugs into<select id="l_v"><option value="ac"${d.v === 'ac' ? ' selected' : ''}>A wall outlet (120 volt)</option><option value="dc"${d.v !== 'ac' ? ' selected' : ''}>The RV’s 12 volt system</option></select></label></div>
+    <div class="two"><label>Watts (from the label) ${tip('watt')}<input id="l_w" inputmode="decimal" value="${esc(d.w)}" placeholder="On the label"></label><label>How many<input id="l_qty" inputmode="numeric" value="${esc(d.qty || 1)}"></label></div>
+    <div class="two"><label>Hours on per day<input id="l_h" inputmode="decimal" value="${esc(d.h)}"></label><label>% of time actually running ${tip('duty')}<input id="l_duty" inputmode="decimal" value="${esc(d.duty ?? 100)}"></label></div>
+    <p class="small dim" style="margin:-4px 0 12px">Label only shows amps? Multiply amps by 120 for wall-outlet items, or by 12 for 12 volt items. Not sure? Search the model name plus \"watts\". Fridges and ACs switch on and off by themselves, so use 40 to 60%. Everything else is 100%.</p>
+    <label class="toggle"><input type="checkbox" id="l_peak"${d.peak ? ' checked' : ''}> Often on at the same time as other big things, like the fridge or AC (helps size the inverter)</label>
     <label>Notes<textarea id="l_note" rows="2">${esc(d.note)}</textarea></label>
     <button class="btn full">${l ? 'Save' : 'Add device'}</button>
     ${l ? `<button type="button" class="btn ghost full" style="margin-top:10px;color:var(--bad)" data-act="loaddel" data-id="${l.id}">Remove this device</button>` : ''}
@@ -326,6 +359,8 @@ document.addEventListener('click', e => {
   switch (d.act) {
     case 'tab': S.tab = d.v; S.view = null; lsSet('bp-tab', d.v); render(); $('app').scrollTop = 0; break;
     case 'settings': S.view = 'settings'; render(); break;
+    case 'learn': S.view = 'learn'; render(); $('app').scrollTop = 0; break;
+    case 'explain': e.stopPropagation(); openExplain(d.k); return;
     case 'closesheet': closeSheet(); break;
     case 'loadform': openLoadForm(d.id); break;
     case 'loaddel': { const l = S.items.get(d.id); closeSheet(); if (l) { delMany([l.id]); toast(`${l.title} removed`); } break; }
