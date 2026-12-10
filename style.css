@@ -195,5 +195,5 @@ a{color:var(--acc)}
 .wiremap .cl{font-size:.5px}
 .wiremap .wlab,.wiremap .det{display:none}
 .wiremap.z2 .wlab,.wiremap.z3 .det{display:inline}
-.wiremap .bd{fill:#7FA3B5;font:500 .2px 'JetBrains Mono',monospace;text-anchor:middle}
+.wiremap .bd{fill:#7FA3B5;font:500 .23px 'JetBrains Mono',monospace;text-anchor:middle}
 .wiremap .cd{fill:#7FA3B5;font:500 .38px 'JetBrains Mono',monospace;text-anchor:middle}

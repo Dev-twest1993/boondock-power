@@ -567,8 +567,8 @@ function setVB(svg, vb) {
   spread(svg, d[2] / w);
 }
 // Zooming in moves parts apart faster than it enlarges them: each icon and label shrinks back toward its own center,
-// so on screen they grow only gently (k^0.35) while the gaps between them grow fully (k). Result: things spread out and stay readable.
-function spread(svg, k) { svg.classList.toggle('z2', k >= 1.5); svg.classList.toggle('z3', k >= 2.3); const sc = Math.pow(Math.max(1, k), -0.65); svg.querySelectorAll('.sp').forEach(g => { const x = g.dataset.x, y = g.dataset.y; g.setAttribute('transform', `translate(${x} ${y}) scale(${sc.toFixed(3)}) translate(${-x} ${-y})`); }); }
+// so on screen they grow only gently (k^0.5) while the gaps between them grow fully (k). Result: things spread out and stay readable.
+function spread(svg, k) { svg.classList.toggle('z2', k >= 1.5); svg.classList.toggle('z3', k >= 2.3); const sc = Math.pow(Math.max(1, k), -0.5); svg.querySelectorAll('.sp').forEach(g => { const x = g.dataset.x, y = g.dataset.y; g.setAttribute('transform', `translate(${x} ${y}) scale(${sc.toFixed(3)}) translate(${-x} ${-y})`); }); }
 // Zoom around a screen point by factor f (>1 = zoom in).
 function zoomAt(svg, f, clientX, clientY) {
   const r = svg.getBoundingClientRect(), [x, y, w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
