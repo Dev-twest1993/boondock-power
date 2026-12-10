@@ -34,7 +34,7 @@ const I = {
 const ic = (k, s = 22, w = 1.9) => `<svg class="icon" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${I[k] || ''}</svg>`;
 
 // ---------- state + data ----------
-const S = { ready: false, user: null, member: false, tab: lsGet('bp-tab') || 'home', items: new Map(), authMode: 'in', view: null };
+const S = { ready: false, user: null, member: false, tab: lsGet('bp-tab') || 'home', items: new Map(), authMode: 'in', view: null, wz: 'full' };
 const byKind = k => [...S.items.values()].filter(x => x.kind === k).sort((a, b) => a.position - b.position);
 const LOCAL_KEY = 'bp-local-' + ENV;
 const saveLocal = () => lsSet(LOCAL_KEY, [...S.items.values()]);
@@ -524,24 +524,27 @@ function wiringSVG(D) {
   if (S.wz !== 'full') return baySVG(D);
   const on = S.layers || (S.layers = new Set(Object.keys(LAYERS)));
   const sel = S.selWire; const bay = S.wz !== 'full';
-  let svg = planBase();
+  // On a phone held upright the whole RV is turned on its side (rear at top, front cap at bottom); labels and icons are turned back upright.
+  const P = portrait(), U = (x, y) => P ? ` transform="rotate(-90 ${x} ${y})"` : '';
+  const upright = t => P ? t.replace(/<text x="([-\d.]+)" y="([-\d.]+)"/g, (m, x, y) => `${m}${U(x, y)}`) : t;
+  let svg = upright(planBase());
   // equipment bay (below the bedroom floor)
-  svg += `<rect x="33.4" y="0.9" width="8.3" height="7" rx=".2" fill="rgba(255,200,61,.05)" stroke="#FFC83D" stroke-width=".08" stroke-dasharray=".35 .25"/><text x="37.55" y="0.7" class="fs" style="fill:#FFC83D;font-size:.55px">EQUIPMENT BAY · FRONT BASEMENT (BELOW FLOOR)</text>`;
+  svg += upright(`<rect x="33.4" y="0.9" width="8.3" height="7" rx=".2" fill="rgba(255,200,61,.05)" stroke="#FFC83D" stroke-width=".08" stroke-dasharray=".35 .25"/><text x="${P ? 37.55 : 37.55}" y="0.7" class="fs" style="fill:#FFC83D;font-size:.55px">${P ? 'EQUIP. BAY' : 'EQUIPMENT BAY · FRONT BASEMENT (BELOW FLOOR)'}</text>`);
   if (on.has('pv')) svg += D.panelRects.map(([x, y, w, h], i) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx=".12" fill="rgba(255,200,61,.12)" stroke="#FFC83D" stroke-width=".08" data-act="comp" data-id="panels" style="cursor:pointer"/><path d="M${x + w / 3} ${y}v${h}M${x + 2 * w / 3} ${y}v${h}M${x} ${y + h / 2}h${w}" stroke="#FFC83D" stroke-opacity=".35" stroke-width=".04"/>`).join('');
   D.wires.filter(w => on.has(w.layer)).forEach(w => {
     const col = LAYERS[w.layer][1], d = 'M' + w.pts.map(p => p.join(' ')).join(' L'), hi = sel && (sel === w.id || (D.wireItems.find(i => i.id === sel) || {}).runs?.includes(w.id));
     svg += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .15 : .25}" stroke-width="${hi ? .5 : .3}"/><path class="flow" d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .3 : 1}" stroke-width="${hi ? .2 : .1}" style="stroke-dasharray:.35 .3;filter:drop-shadow(0 0 .15px ${col})"/>`;
     svg += `<path d="${d}" fill="none" stroke="transparent" stroke-width="1" data-act="wire" data-id="${w.id}" style="cursor:pointer"/>`;
     if (!bay || w.pts.every(p => p[0] > 32)) { const m = w.pts[Math.floor(w.pts.length / 2)], p0 = w.pts[Math.max(0, Math.floor(w.pts.length / 2) - 1)]; const mx = (m[0] + p0[0]) / 2, my = (m[1] + p0[1]) / 2;
-      if (w.len > 6 || bay) svg += `<g class="sp wlab" data-x="${mx}" data-y="${my}"><g data-act="wire" data-id="${w.id}" style="cursor:pointer"><rect x="${mx - 1.1}" y="${my - .32}" width="2.2" height=".64" rx=".12" fill="#05080D" stroke="${col}" stroke-width=".04"/><text x="${mx}" y="${my + .17}" class="wl" style="fill:${col}">${w.awg}${/^\d|\//.test(w.awg) ? 'ga' : ''} · ${w.len}′</text></g></g>`; }
+      if (w.len > 6 || bay) svg += `<g class="sp wlab" data-x="${mx}" data-y="${my}"><g data-act="wire" data-id="${w.id}"${U(mx, my)} style="cursor:pointer"><rect x="${mx - 1.1}" y="${my - .32}" width="2.2" height=".64" rx=".12" fill="#05080D" stroke="${col}" stroke-width=".04"/><text x="${mx}" y="${my + .17}" class="wl" style="fill:${col}">${w.awg}${/^\d|\//.test(w.awg) ? 'ga' : ''} · ${w.len}′</text></g></g>`; }
   });
   Object.entries(D.comps).filter(([, c]) => on.has(c.layer) || c.layer === 'dc48' && on.has('dc48')).forEach(([id, c]) => {
     if (id === 'panels') return;
     const col = LAYERS[c.layer][1], r = bay ? .5 : .62, owned = !c.buy, p = partFor(id), bought = p && p.data.bought;
-    svg += `<g class="sp" data-x="${c.x}" data-y="${c.y}"><g data-act="comp" data-id="${id}" style="cursor:pointer"><circle cx="${c.x}" cy="${c.y}" r="${r}" fill="#07121C" stroke="${col}" stroke-width=".08" ${owned ? 'stroke-dasharray=".18 .12"' : ''} style="filter:drop-shadow(0 0 .2px ${col})"/>${viG(c.icon, c.x, c.y, r * 1.1, col)}${bought ? `<circle cx="${c.x + r * .75}" cy="${c.y - r * .75}" r=".2" fill="#39FF88"/>` : ''}<text x="${c.x}" y="${c.y + r + .45}" class="cl">${esc(BAY_SHORT[id] || c.name)}</text><text x="${c.x}" y="${c.y + r + .9}" class="cd det">${esc(String(c.spec).split(' · ')[0])}</text></g></g>`;
+    svg += `<g class="sp" data-x="${c.x}" data-y="${c.y}"><g data-act="comp" data-id="${id}"${U(c.x, c.y)} style="cursor:pointer"><circle cx="${c.x}" cy="${c.y}" r="${r}" fill="#07121C" stroke="${col}" stroke-width=".08" ${owned ? 'stroke-dasharray=".18 .12"' : ''} style="filter:drop-shadow(0 0 .2px ${col})"/>${viG(c.icon, c.x, c.y, r * 1.1, col)}${bought ? `<circle cx="${c.x + r * .75}" cy="${c.y - r * .75}" r=".2" fill="#39FF88"/>` : ''}<text x="${c.x}" y="${c.y + r + .45}" class="cl">${esc(BAY_SHORT[id] || c.name)}</text><text x="${c.x}" y="${c.y + r + .9}" class="cd det">${esc(String(c.spec).split(' · ')[0])}</text></g></g>`;
   });
   if (on.has('dc48')) svg += `<rect x="38.5" y="1.4" width="2.6" height="5.7" rx=".15" fill="none" stroke="#39FF88" stroke-opacity=".6" stroke-width=".06"/>` + Array.from({ length: Math.min(D.z.battModules, 10) }, (_, i) => `<rect x="${38.65 + (i % 2) * 1.25}" y="${1.55 + Math.floor(i / 2) * 1.1}" width="1.1" height=".9" rx=".08" fill="rgba(57,255,136,.08)" stroke="#39FF88" stroke-opacity=".35" stroke-width=".04" pointer-events="none"/>`).join('');
-  return `<svg viewBox="${mapVB()}" data-def="${MAP_DEF.full}" class="wiremap" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Wiring diagram">${svg}</svg>`;
+  return `<svg viewBox="${mapVB()}" data-def="${MAP_DEF[mapMode()]}" class="wiremap" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Wiring diagram">${P ? `<g transform="rotate(90)">${svg}</g>` : svg}</svg>`;
 }
 
 const BUILD = [
@@ -558,8 +561,8 @@ const BUILD = [
 
 
 // ---------- pinch / drag / wheel zoom for the wiring diagram ----------
-const MAP_DEF = { bay: '-1.6 -0.8 16.2 10.4', bayP: '-0.8 -1.6 10.4 16.9', full: '-1.6 -2.6 45.6 17' };
-const mapMode = () => S.wz === 'full' ? 'full' : portrait() ? 'bayP' : 'bay';
+const MAP_DEF = { bay: '-1.6 -0.8 16.2 10.4', bayP: '-0.8 -1.6 10.4 16.9', full: '-1.6 -2.6 45.6 17', fullP: '-14.4 -1.6 17 45.6' };
+const mapMode = () => S.wz === 'full' ? (portrait() ? 'fullP' : 'full') : portrait() ? 'bayP' : 'bay';
 const mapVB = () => (S.vb && S.vb[mapMode()]) || MAP_DEF[mapMode()];
 let MAPDRAG = false;
 function setVB(svg, vb) {
@@ -609,9 +612,6 @@ function bindMap() {
   svg.addEventListener('dblclick', e => { zoomAt(svg, 1.8, e.clientX, e.clientY); });
   // a drag or pinch should not count as a tap on whatever is under the finger
   svg.addEventListener('click', e => { if (MAPDRAG) { e.stopPropagation(); e.preventDefault(); MAPDRAG = false; } }, true);
-  if (mapMode() === 'full' && !(S.vb && S.vb[mapMode()])) { const r = svg.getBoundingClientRect(), a = r.width / Math.max(1, r.height); let [x, y, w, h] = MAP_DEF[mapMode()].split(' ').map(Number);
-    if (w / h > a * 1.05) { const w2 = h * a; x = mapMode() === 'full' ? x + w - w2 : x + (w - w2) / 2; w = w2; } else if (h / w > 1.05 / a) { const h2 = w / a; y += (h - h2) / 2; h = h2; }
-    svg.setAttribute('viewBox', [x, y, w, h].map(n => +n.toFixed(3)).join(' ')); }
   const [, , w0] = MAP_DEF[mapMode()].split(' ').map(Number), [, , w1] = svg.getAttribute('viewBox').split(' ').map(Number);
   const lvl = $('zoomlvl'); if (lvl) lvl.textContent = Math.round(w0 / w1 * 100) + '%';
   spread(svg, w0 / w1);
