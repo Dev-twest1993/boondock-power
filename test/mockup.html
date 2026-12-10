@@ -31,7 +31,7 @@
 <body>
 <div class="wrap">
   <div class="top"><div><span class="eyebrow">Mockup · sample numbers</span><h1>Visual ideas</h1></div></div>
-  <p class="cap">Four ways to show your power picture with fewer words. Pick the ones you like, and mix and match is fine.</p>
+  <p class="cap">Five ways to show your power picture with fewer words. Pick the ones you like, and mix and match is fine.</p>
 
   <div class="opt">Option A · Power flow</div>
   <div class="card"><svg id="flow" viewBox="0 0 340 250" width="100%"></svg>
@@ -44,8 +44,8 @@
 
   <div class="opt">Option C · Gauges</div>
   <div class="card" style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-    <div><svg id="dial" viewBox="0 0 160 112" width="100%"></svg><div class="cap" style="text-align:center;margin:0">Inverter load</div></div>
-    <div><svg id="tank" viewBox="0 0 160 112" width="100%"></svg><div class="cap" style="text-align:center;margin:0">Sun vs. use</div></div>
+    <div><svg id="dial" viewBox="0 0 160 128" width="100%"></svg><div class="cap" style="text-align:center;margin:0">Inverter load</div></div>
+    <div><svg id="tank" viewBox="0 0 160 128" width="100%"></svg><div class="cap" style="text-align:center;margin:0">Sun vs. use</div></div>
   </div>
   <p class="cap" style="margin:-4px 2px 0">Dashboard dials with green, yellow and red zones. If the needle is in the green, you're good.</p>
 
@@ -77,8 +77,8 @@ const node = (x, y, k, col, label, val) => `<circle cx="${x}" cy="${y}" r="27" f
 const line = (x1, y1, x2, y2, col, w) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-opacity=".18" stroke-width="${w}"/><line class="flow-line" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${Math.max(2, w / 2.5)}" stroke-linecap="round"/>`;
 // A: flow
 document.getElementById('flow').innerHTML =
-  line(170, 58, 170, 112, C.sun, 9) + line(66, 140, 142, 140, C.dim, 3) + line(198, 140, 274, 140, C.cyan, 14) +
-  node(170, 32, 'sun', C.sun, 'SOLAR', '9 kWh/day') + node(40, 140, 'truck', C.dim, 'TRUCK', 'when driving') +
+  line(170, 58, 170, 112, C.sun, 9) + line(73, 140, 142, 140, C.dim, 3) + line(198, 140, 274, 140, C.cyan, 14) +
+  node(170, 32, 'sun', C.sun, 'SOLAR', '9 kWh/day') + node(46, 140, 'truck', C.dim, 'TRUCK', 'driving') +
   node(170, 140, 'batt', C.ok, 'BATTERY', '46 kWh') + node(300, 140, 'house', C.cyan, 'RV', '27 kWh/day') +
   `<rect x="128" y="218" width="84" height="22" rx="3" fill="rgba(255,77,94,.12)" stroke="${C.bad}"/><text x="170" y="233" text-anchor="middle" font-size="11" font-weight="700" fill="${C.bad}">−18 kWh/day</text>`;
 // B: trip simulation, hourly
@@ -107,7 +107,7 @@ function dial(id, frac, zones, label, sub) {
   for (let i = 0; i <= 10; i++) { const [x0, y0] = pt(i / 10, r - 9), [x1, y1] = pt(i / 10, r - (i % 5 ? 13 : 17)); s += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${C.dim}" stroke-width="1.2"/>`; }
   const [nx, ny] = pt(Math.min(1, frac), r - 12);
   s += `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${C.text}" stroke-width="3" stroke-linecap="round" style="filter:drop-shadow(0 0 4px ${C.cyan})"/><circle cx="${cx}" cy="${cy}" r="6" fill="${C.cyan}"/>`;
-  s += `<text x="${cx}" y="${cy + 20}" text-anchor="middle" font-size="13" font-weight="700" fill="${C.text}">${label}</text><text x="${cx}" y="${cy - 22}" text-anchor="middle" font-size="9" fill="${C.dim}">${sub}</text>`;
+  s += `<text x="${cx}" y="${cy + 20}" text-anchor="middle" font-size="13" font-weight="700" fill="${C.text}">${label}</text><text x="${cx}" y="${cy + 34}" text-anchor="middle" font-size="9" fill="${C.dim}">${sub}</text>`;
   document.getElementById(id).innerHTML = s;
 }
 dial('dial', 3.1 / 6, [[0, .7, C.ok], [.7, .88, C.sun], [.88, 1, C.bad]], '3.1 / 6 kW', 'HANDLES IT');
