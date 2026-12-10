@@ -180,3 +180,7 @@ a{color:var(--acc)}
 .seg i.priced{background:rgba(255,95,210,.2);color:#FF5FD2;border-color:#FF5FD2}
 .lgsq{display:inline-block;width:10px;height:10px;border-radius:2px;border:1px solid rgba(255,95,210,.5);background:rgba(255,95,210,.08)}
 .lgsq.priced{background:rgba(255,95,210,.3)}.lgsq.on{background:#FF5FD2}
+.wiremap.bay{min-width:560px;max-width:900px}
+.wiremap .bn{fill:#DDF6FF;font:600 .24px 'JetBrains Mono',monospace;text-anchor:middle}
+.wiremap .bw{font:700 .2px 'JetBrains Mono',monospace;text-anchor:middle}
+.wiremap .bl{font:600 .22px 'JetBrains Mono',monospace;text-anchor:middle;letter-spacing:.02px}

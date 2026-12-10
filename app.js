@@ -482,9 +482,38 @@ function planBase() {
     <line x1="0" x2="42" y1="12.8" y2="12.8" stroke="#4F7184" stroke-width=".06"/>${ruler}`;
 }
 
+// Equipment bay close-up: same parts and wires, spread out on a grid so it reads like a wiring schematic (not to scale).
+const BAY_POS = { entry: [2.2, 0], shore: [0, 1.0], panel: [0, 2.0], pvbrk: [2.2, 3.4], inverter: [3.8, 1.5], mppt: [3.8, 3.4], conv: [3.8, 5.4], dcdc: [3.8, 7.2], buf: [2.2, 6.3],
+  bus: [6.2, 4.4], fuse: [8.4, 1.5], disc: [8.4, 3.0], shunt: [8.4, 6.0], batt: [11.1, 4.2], truck: [13.5, 4.2], fuse12: [0, 6.9], display: [0, 5.4] };
+const BAY_WIRES = { 'w-pv-down': [[2.2, 0], [2.2, 3.4]], 'w-pv-mppt': [[2.2, 3.4], [3.8, 3.4]], 'w-mppt-bus': [[3.8, 3.4], [6.2, 3.4]], 'w-batt-fuse': [[9.8, 1.5], [8.4, 1.5]],
+  'w-fuse-disc': [[8.4, 1.5], [8.4, 3.0]], 'w-disc-bus': [[8.4, 3.0], [6.2, 3.0]], 'w-batt-shunt': [[9.8, 6.0], [8.4, 6.0]], 'w-shunt-bus': [[8.4, 6.0], [6.2, 6.0]],
+  'w-bus-inv': [[6.2, 1.5], [3.8, 1.5]], 'w-bus-conv': [[6.2, 5.4], [3.8, 5.4]], 'w-conv-buf': [[3.8, 5.4], [2.2, 5.4], [2.2, 6.3]], 'w-buf-fuse12': [[2.2, 6.3], [2.2, 6.9], [0, 6.9]],
+  'w-truck-dcdc': [[13.5, 4.2], [13.5, 8.3], [3.8, 8.3], [3.8, 7.2]], 'w-dcdc-bus': [[3.8, 7.2], [6.2, 7.2]], 'w-shore-inv': [[0, 1.0], [3.8, 1.0], [3.8, 1.5]],
+  'w-inv-panel': [[3.8, 1.5], [3.0, 1.5], [3.0, 2.0], [0, 2.0]], 'w-data': [[8.4, 6.0], [8.9, 6.0], [8.9, 8.8], [0.8, 8.8], [0.8, 5.4], [0, 5.4]] };
+function baySVG(D) {
+  const on = S.layers; const sel = S.selWire; let svg = '';
+  svg += `<rect x="-0.9" y="-0.7" width="15.3" height="10.2" rx=".2" fill="rgba(255,200,61,.03)" stroke="#FFC83D" stroke-opacity=".5" stroke-width=".03" stroke-dasharray=".2 .15"/><text x="6.75" y="9.3" class="bl" style="fill:#FFC83D">EQUIPMENT BAY CLOSE-UP · NOT TO SCALE · ← REAR OF RV   FRONT CAP →</text>`;
+  if (on.has('dc48')) svg += `<rect x="9.8" y="0.7" width="2.6" height="7" rx=".15" fill="rgba(57,255,136,.05)" stroke="#39FF88" stroke-opacity=".6" stroke-width=".04"/>` + Array.from({ length: Math.min(D.z.battModules, 12) }, (_, i) => `<rect x="${9.95 + (i % 2) * 1.2}" y="${0.85 + Math.floor(i / 2) * 1.1}" width="1.05" height=".9" rx=".08" fill="rgba(57,255,136,.08)" stroke="#39FF88" stroke-opacity=".35" stroke-width=".03"/>`).join('') +
+    `<rect x="6.08" y="1.3" width=".24" height="6.1" rx=".05" fill="#FF4D5E" fill-opacity=".35" stroke="#FF4D5E" stroke-width=".03"/>`;
+  D.wires.filter(w => BAY_WIRES[w.id] && on.has(w.layer)).forEach(w => {
+    const col = LAYERS[w.layer][1], pts = BAY_WIRES[w.id], d = 'M' + pts.map(p => p.join(' ')).join(' L');
+    const hi = sel && (D.wireItems.find(i => i.id === sel) || {}).runs?.includes(w.id);
+    svg += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .1 : .25}" stroke-width="${hi ? .28 : .18}"/><path class="flow" d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .25 : 1}" stroke-width="${hi ? .1 : .06}" style="stroke-dasharray:.22 .18"/><path d="${d}" fill="none" stroke="transparent" stroke-width=".6" data-act="wire" data-id="${w.id}" style="cursor:pointer"/>`;
+    let best = 0, bi = 1; for (let i = 1; i < pts.length; i++) { const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (L > best) { best = L; bi = i; } }
+    const mx = (pts[bi][0] + pts[bi - 1][0]) / 2, my = (pts[bi][1] + pts[bi - 1][1]) / 2, txt = `${w.awg}${/^\d|\//.test(w.awg) ? 'ga' : ''} · ${w.len}′`;
+    svg += `<g data-act="wire" data-id="${w.id}" style="cursor:pointer"><rect x="${mx - .55}" y="${my - .17}" width="1.1" height=".34" rx=".06" fill="#05080D" stroke="${col}" stroke-width=".02"/><text x="${mx}" y="${my + .09}" class="bw" style="fill:${col}">${txt}</text></g>`;
+  });
+  Object.entries(BAY_POS).forEach(([id, [x, y]]) => {
+    const c = D.comps[id]; if (!c || !on.has(c.layer)) return;
+    const col = LAYERS[c.layer][1], edge = !c.buy || id === 'entry' || id === 'truck' || id === 'display', p = partFor(id), bought = p && p.data.bought, r = .42;
+    svg += `<g data-act="comp" data-id="${id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${r}" fill="#07121C" stroke="${col}" stroke-width=".05" ${edge ? 'stroke-dasharray=".12 .08"' : ''} style="filter:drop-shadow(0 0 .12px ${col})"/>${viG(c.icon, x, y, .48, col)}${bought ? `<circle cx="${x + .32}" cy="${y - .32}" r=".11" fill="#39FF88"/>` : ''}<text x="${x}" y="${y + r + .3}" class="bn">${esc(c.name)}</text></g>`;
+  });
+  return `<svg viewBox="-1 -0.8 15.5 10.4" class="wiremap bay" role="img" aria-label="Equipment bay wiring">${svg}</svg>`;
+}
 function wiringSVG(D) {
+  if (S.wz !== 'full') return baySVG(D);
   const on = S.layers || (S.layers = new Set(Object.keys(LAYERS)));
-  const sel = S.selWire; const bay = S.wz === 'bay';
+  const sel = S.selWire; const bay = S.wz !== 'full';
   let svg = planBase();
   // equipment bay (below the bedroom floor)
   svg += `<rect x="33.4" y="0.9" width="8.3" height="7" rx=".2" fill="rgba(255,200,61,.05)" stroke="#FFC83D" stroke-width=".08" stroke-dasharray=".35 .25"/><text x="37.55" y="0.7" class="fs" style="fill:#FFC83D;font-size:.55px">EQUIPMENT BAY · FRONT BASEMENT (BELOW FLOOR)</text>`;
@@ -523,10 +552,10 @@ function wiringView() {
   const items = buyables(D);
   const planned = items.reduce((s, it) => { const p = partFor(it.id); return s + (p ? num(p.data.price) * num(p.data.qty || 1) : 0); }, 0);
   const priced = items.filter(it => { const p = partFor(it.id); return p && num(p.data.price); }).length;
-  return head('How it connects', 'Wiring', `<button class="btn ghost sm" data-act="wz">${S.wz === 'bay' ? 'Whole RV' : 'Zoom bay'}</button>`) +
+  return head('How it connects', 'Wiring', `<button class="btn ghost sm" data-act="wz">${S.wz !== 'full' ? 'Whole RV' : 'Equipment bay'}</button>`) +
     `<div class="chips" style="margin-top:12px">${Object.entries(LAYERS).map(([k, [n, col]]) => `<button class="chip lay ${on.has(k) ? 'on' : ''}" data-act="layer" data-v="${k}" style="--lc:${col}"><i></i>${n}</button>`).join('')}</div>
     <div class="card mapcard"><div class="mapwrap">${wiringSVG(D)}</div>
-      <div class="legend2" style="margin:8px 2px 0"><span>Tap any part or wire</span><span>◌ dashed = already in your RV</span><span>${S.wz === 'bay' ? '' : 'Labels: wire size · length'}</span></div></div>
+      <div class="legend2" style="margin:8px 2px 0"><span>Tap any part or wire</span><span>◌ dashed = already in your RV</span><span>Labels: wire size · length</span>${S.wz !== 'full' ? '<span>Tap “Whole RV” to see the roof solar run</span>' : '<span>Swipe sideways to see it all</span>'}</div></div>
     <h2>Materials · ${items.length} items</h2>
     <div class="kpis"><div><b>${priced}/${items.length}</b><span>priced</span></div><div><b>${planned ? money(planned) : '—'}</b><span>planned cost</span></div></div>
     <div class="card hogs" style="margin-top:10px">${items.map(it => { const p = partFor(it.id); const col = LAYERS[it.layer][1];
@@ -636,7 +665,7 @@ document.addEventListener('click', e => {
     case 'wire': { const D = design(); const w = D.wires.find(x => x.id === d.id); if (!w) return; const gi = D.wireItems.find(i => i.runs.includes(w.id)); if (gi) openComp(gi.id); return; }
     case 'closecomp': S.selWire = null; closeSheet(); render(); break;
     case 'layer': { const L = S.layers || (S.layers = new Set(Object.keys(LAYERS))); L.has(d.v) ? L.delete(d.v) : L.add(d.v); render(); break; }
-    case 'wz': S.wz = S.wz === 'bay' ? 'full' : 'bay'; render(); break;
+    case 'wz': S.wz = S.wz !== 'full' ? 'full' : 'bay'; render(); { const m = document.querySelector('.mapwrap'); if (m && S.wz === 'full') m.scrollLeft = m.scrollWidth; } break;
     case 'opencat': S.openCat = S.openCat === d.v ? null : d.v; render(); break;
     case 'learn': S.view = 'learn'; render(); $('app').scrollTop = 0; break;
     case 'explain': e.stopPropagation(); openExplain(d.k); return;
