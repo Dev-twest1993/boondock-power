@@ -474,7 +474,7 @@ const buyables = D => [...Object.entries(D.comps).filter(([, c]) => c.buy).map((
 const partFor = id => byKind('part').find(p => p.data.comp === id);
 
 function planBase() {
-  const room = (x, w, label, fill = '#08141F') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#00E5FF" stroke-opacity=".4" stroke-width=".06"/><text x="${x + w / 2}" y="9.9" class="fs" opacity=".7">${label}</text>`;
+  const room = (x, w, label, fill = '#08141F') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#00E5FF" stroke-opacity=".4" stroke-width=".06"/>${portrait() ? `<text x="${x + w / 2}" y="-2.5" class="fs" opacity=".7" style="text-anchor:start">${label}</text>` : `<text x="${x + w / 2}" y="9.9" class="fs" opacity=".7">${label}</text>`}`;
   const slide = (x, w, top) => `<rect x="${x}" y="${top ? -2 : 8.5}" width="${w}" height="2" fill="#0B1C2A" stroke="#00E5FF" stroke-opacity=".25" stroke-width=".06" stroke-dasharray=".3 .2"/>`;
   const ac = x => `<rect x="${x - 1.2}" y="1" width="2.4" height="2.4" rx=".2" fill="none" stroke="#7FA3B5" stroke-width=".08"/><text x="${x}" y="2.45" class="fs">AC</text>`;
   let ruler = ''; for (let f = 0; f <= 42; f += 6) ruler += `<line x1="${f}" x2="${f}" y1="12.6" y2="13" stroke="#4F7184" stroke-width=".06"/><text x="${f}" y="13.8" class="fs" style="font-size:.6px">${f} ft</text>`;
@@ -561,7 +561,7 @@ const BUILD = [
 
 
 // ---------- pinch / drag / wheel zoom for the wiring diagram ----------
-const MAP_DEF = { bay: '-1.6 -0.8 16.2 10.4', bayP: '-0.8 -1.6 10.4 16.9', full: '-1.6 -2.6 45.6 17', fullP: '-14.4 -1.6 17 45.6' };
+const MAP_DEF = { bay: '-1.6 -0.8 16.2 10.4', bayP: '-0.8 -1.6 10.4 16.9', full: '-1.6 -2.6 45.6 17', fullP: '-14.4 -1.6 23 45.6' };
 const mapMode = () => S.wz === 'full' ? (portrait() ? 'fullP' : 'full') : portrait() ? 'bayP' : 'bay';
 const mapVB = () => (S.vb && S.vb[mapMode()]) || MAP_DEF[mapMode()];
 let MAPDRAG = false;
