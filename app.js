@@ -609,7 +609,7 @@ function bindMap() {
   svg.addEventListener('dblclick', e => { zoomAt(svg, 1.8, e.clientX, e.clientY); });
   // a drag or pinch should not count as a tap on whatever is under the finger
   svg.addEventListener('click', e => { if (MAPDRAG) { e.stopPropagation(); e.preventDefault(); MAPDRAG = false; } }, true);
-  if (!(S.vb && S.vb[mapMode()])) { const r = svg.getBoundingClientRect(), a = r.width / Math.max(1, r.height); let [x, y, w, h] = MAP_DEF[mapMode()].split(' ').map(Number);
+  if (mapMode() === 'full' && !(S.vb && S.vb[mapMode()])) { const r = svg.getBoundingClientRect(), a = r.width / Math.max(1, r.height); let [x, y, w, h] = MAP_DEF[mapMode()].split(' ').map(Number);
     if (w / h > a * 1.05) { const w2 = h * a; x = mapMode() === 'full' ? x + w - w2 : x + (w - w2) / 2; w = w2; } else if (h / w > 1.05 / a) { const h2 = w / a; y += (h - h2) / 2; h = h2; }
     svg.setAttribute('viewBox', [x, y, w, h].map(n => +n.toFixed(3)).join(' ')); }
   const [, , w0] = MAP_DEF[mapMode()].split(' ').map(Number), [, , w1] = svg.getAttribute('viewBox').split(' ').map(Number);
