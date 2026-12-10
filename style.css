@@ -200,3 +200,8 @@ a{color:var(--acc)}
 .mapcard.fs{position:fixed;inset:0;z-index:25;margin:0;border-radius:0;padding:calc(env(safe-area-inset-top) + 6px) 6px calc(env(safe-area-inset-bottom) + 6px);display:flex;flex-direction:column;background:#05080D}
 .mapcard.fs .mapwrap{flex:1;height:auto}
 .mapcard.fs .legend2{display:none}
+/* wiring map: slow, steady current flow (dash units are feet, so offsets are small) */
+.wiremap .flow{animation:wflow 2.4s linear infinite}
+.wiremap.bay .flow{animation-name:wflowBay}
+@keyframes wflow{to{stroke-dashoffset:-1.3}}
+@keyframes wflowBay{to{stroke-dashoffset:-.8}}
