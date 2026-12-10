@@ -139,7 +139,7 @@ function sizing() {
 }
 
 // ---------- rings (same style as 75 Hard) ----------
-const RCOL = { energy: '#ffd60a', days: '#30d158', inverter: '#0a84ff', budget: '#ff9f0a' };
+const RCOL = { energy: '#FFC83D', days: '#39FF88', inverter: '#00E5FF', budget: '#FF5FD2' };
 const lite = (hex, a) => { const n = parseInt(hex.slice(1), 16), m = x => Math.round(x + (255 - x) * a); return `rgb(${m(n >> 16)},${m(n >> 8 & 255)},${m(n & 255)})`; };
 function ringData(z) {
   const daysTxt = z.daysOff === Infinity ? 'No limit' : z.daysOff.toFixed(1) + ' days';
@@ -159,7 +159,7 @@ function rings(z, size = 220) {
       `<circle class="arc" style="filter:drop-shadow(0 0 3px ${RCOL[k]}) drop-shadow(0 0 8px ${RCOL[k]});transition-delay:${i * 120}ms" data-f="${Math.max(f, .001)}" data-c="${c}" cx="${c0}" cy="${c0}" r="${r}" fill="none" stroke="url(#g-${k}-${size})" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c}"/>`;
   }).join('');
   const legend = rows.map(([k, name, f, txt]) => `<div class="lg"><i style="background:${RCOL[k]}"></i><div><b>${name}</b><span>${txt}</span></div><em class="${f >= 1 ? 'ok' : k === 'budget' ? '' : 'warn'}">${Math.round(f * 100)}%</em></div>`).join('');
-  return `<div class="ringrow"><span class="ringwrap" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><defs>${defs}</defs>${svg}</svg></span><div class="lgcol">${legend}</div></div>`;
+  return `<div class="ringrow"><span class="ringwrap" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><defs>${defs}</defs>${svg}</svg><span class="mid"><b>${rows.filter(r => r[2] >= 1).length}/4</b><span>closed</span></span></span><div class="lgcol">${legend}</div></div>`;
 }
 function animateArcs() { requestAnimationFrame(() => document.querySelectorAll('.arc').forEach(el => { el.style.strokeDashoffset = el.dataset.c * (1 - el.dataset.f); })); }
 
@@ -188,15 +188,15 @@ function homeView() {
 
 // Floor plan schematic, rear (ramp) on the left, front (pin box bedroom) on the right. 1 unit = 1 ft.
 function floorPlan() {
-  const room = (x, w, label, sub = '', fill = '#1B2739') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#3B4E6B" stroke-width=".08"/><text x="${x + w / 2}" y="4.1" class="fl">${label}</text>${sub ? `<text x="${x + w / 2}" y="5.3" class="fs">${sub}</text>` : ''}`;
-  const slide = (x, w, top, label) => `<rect x="${x}" y="${top ? -2 : 8.5}" width="${w}" height="2" fill="#22314A" stroke="#3B4E6B" stroke-width=".08"/><text x="${x + w / 2}" y="${top ? -0.75 : 9.75}" class="fs">${label}</text>`;
-  const ac = (x, label) => `<circle cx="${x}" cy="1.6" r=".9" fill="none" stroke="#5AC8FA" stroke-width=".12"/><text x="${x}" y="1.85" class="fs" fill="#5AC8FA">${label}</text>`;
+  const room = (x, w, label, sub = '', fill = '#08141F') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#00E5FF" stroke-opacity=".55" stroke-width=".08"/><text x="${x + w / 2}" y="4.1" class="fl">${label}</text>${sub ? `<text x="${x + w / 2}" y="5.3" class="fs">${sub}</text>` : ''}`;
+  const slide = (x, w, top, label) => `<rect x="${x}" y="${top ? -2 : 8.5}" width="${w}" height="2" fill="#0B1C2A" stroke="#00E5FF" stroke-opacity=".35" stroke-width=".08" stroke-dasharray=".3 .2"/><text x="${x + w / 2}" y="${top ? -0.75 : 9.75}" class="fs">${label}</text>`;
+  const ac = (x, label) => `<circle cx="${x}" cy="1.6" r=".9" fill="none" stroke="#00E5FF" stroke-width=".12"/><text x="${x}" y="1.85" class="fs" style="fill:#00E5FF">${label}</text>`;
   return `<svg viewBox="-1 -3.2 45 15" class="floor" role="img" aria-label="Floor plan of the Vengeance 39B12">
-    ${room(0, 12, 'Garage', '12 ft · bed lift', '#161F2E')}${room(12, 3, 'Half', 'bath')}${room(15, 13, 'Living + kitchen', 'island')}${room(28, 5, 'Full bath', '48×30 shower')}${room(33, 9, 'Bedroom', 'king · W/D prep')}
+    ${room(0, 12, 'Garage', '12 ft · bed lift', '#060F18')}${room(12, 3, 'Half', 'bath')}${room(15, 13, 'Living + kitchen', 'island')}${room(28, 5, 'Full bath', '48×30 shower')}${room(33, 9, 'Bedroom', 'king · W/D prep')}
     ${slide(17, 10, true, 'Theater seating slide')}${slide(17.5, 6, false, 'Kitchen slide')}${slide(35, 6, true, 'Bed slide')}
     ${ac(21, 'AC')}${ac(37.5, 'AC')}
-    <rect x="-1" y="0" width="1" height="8.5" fill="#2A3A55"/><text x="-0.5" y="12.2" class="fs">Ramp</text>
-    <rect x="33" y="10.8" width="9" height="1.4" rx=".3" fill="none" stroke="#F2B84B" stroke-width=".1" stroke-dasharray=".4 .3"/><text x="37.5" y="11.8" class="fs" fill="#F2B84B">Front storage (battery bay?)</text>
+    <rect x="-1" y="0" width="1" height="8.5" fill="#00E5FF" fill-opacity=".25"/><text x="-0.5" y="12.2" class="fs">Ramp</text>
+    <rect x="33" y="10.8" width="9" height="1.4" rx=".3" fill="none" stroke="#FFC83D" stroke-width=".1" stroke-dasharray=".4 .3"/><text x="37.5" y="11.8" class="fs" style="fill:#FFC83D">Front storage (battery bay?)</text>
   </svg>`;
 }
 function rigView() {
