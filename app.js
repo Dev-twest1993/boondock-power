@@ -79,8 +79,8 @@ function subscribe() {
 // Fields: w = running watts each, qty, h = hours on per day (average over a week), duty = % of that time it actually draws
 // (compressors cycle), v = 'ac' (120 V through the inverter) or 'dc' (12 V), peak = counts toward "running at the same time".
 const DEFAULT_LOADS = [
-  ['Living room AC (15,000 BTU)', 'Climate', 'built', { w: 1500, h: 16, duty: 55, v: 'ac', peak: true, note: 'Day while working + overnight. Cycles on and off, so about half the time it is drawing.' }],
-  ['Bedroom AC (15,000 BTU)', 'Climate', 'built', { w: 1500, h: 4, duty: 50, v: 'ac', note: 'Evenings only. Running both ACs off-grid is rarely realistic.' }],
+  ['Living room AC (15,000 BTU)', 'Climate', 'built', { w: 1500, h: 8, duty: 55, v: 'ac', peak: true, note: 'Work hours on hot days (mostly afternoons). Fans at night; plug in at a campground in peak summer.' }],
+  ['Bedroom AC (15,000 BTU)', 'Climate', 'built', { w: 1500, h: 0, duty: 50, v: 'ac', note: 'Off when boondocking. Use it when plugged in at a campground.' }],
   ['Residential fridge (20 cu ft)', 'Kitchen', 'built', { w: 150, h: 24, duty: 40, v: 'ac', peak: true }],
   ['Microwave', 'Kitchen', 'built', { w: 1500, h: 0.25, v: 'ac', peak: true }],
   ['Electric water heater element', 'Kitchen', 'built', { w: 1440, h: 0, v: 'ac', note: 'Left at 0 hours: use propane for hot water off-grid.' }],
