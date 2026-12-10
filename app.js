@@ -191,7 +191,7 @@ function floorPlan() {
   const room = (x, w, label, sub = '', fill = '#08141F') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#00E5FF" stroke-opacity=".55" stroke-width=".08"/><text x="${x + w / 2}" y="4.1" class="fl">${label}</text>${sub ? `<text x="${x + w / 2}" y="5.3" class="fs">${sub}</text>` : ''}`;
   const slide = (x, w, top, label) => `<rect x="${x}" y="${top ? -2 : 8.5}" width="${w}" height="2" fill="#0B1C2A" stroke="#00E5FF" stroke-opacity=".35" stroke-width=".08" stroke-dasharray=".3 .2"/><text x="${x + w / 2}" y="${top ? -0.75 : 9.75}" class="fs">${label}</text>`;
   const ac = (x, label) => `<circle cx="${x}" cy="1.6" r=".9" fill="none" stroke="#00E5FF" stroke-width=".12"/><text x="${x}" y="1.85" class="fs" style="fill:#00E5FF">${label}</text>`;
-  return `<svg viewBox="-1 -3.2 45 15" class="floor" role="img" aria-label="Floor plan of the Vengeance 39B12">
+  return `<svg viewBox="-1.5 -3.2 46 16.2" class="floor" role="img" aria-label="Floor plan of the Vengeance 39B12">
     ${room(0, 12, 'Garage', '12 ft · bed lift', '#060F18')}${room(12, 3, 'Half', 'bath')}${room(15, 13, 'Living + kitchen', 'island')}${room(28, 5, 'Full bath', '48×30 shower')}${room(33, 9, 'Bedroom', 'king · W/D prep')}
     ${slide(17, 10, true, 'Theater seating slide')}${slide(17.5, 6, false, 'Kitchen slide')}${slide(35, 6, true, 'Bed slide')}
     ${ac(21, 'AC')}${ac(37.5, 'AC')}
