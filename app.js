@@ -488,7 +488,7 @@ function planBase() {
 // Equipment bay close-up: same parts and wires, spread out on a grid so it reads like a wiring schematic (not to scale).
 const BAY_POS = { entry: [2.2, 0], shore: [0, 1.0], panel: [0, 2.0], pvbrk: [2.2, 3.4], inverter: [3.8, 1.5], mppt: [3.8, 3.4], conv: [3.8, 5.4], dcdc: [3.8, 7.2], buf: [2.2, 6.3],
   bus: [6.2, 4.4], fuse: [8.4, 1.5], disc: [8.4, 3.0], shunt: [8.4, 6.0], batt: [11.1, 4.2], truck: [13.5, 4.2], fuse12: [0, 6.9], display: [0, 5.4] };
-const BAY_SHORT = { pvbrk: 'Solar breaker', mppt: 'Charge ctrl', conv: '48→12 V', buf: '12 V battery', dcdc: 'Truck charger', shore: 'Shore inlet', panel: 'Breaker panel', fuse12: '12 V fuses', display: 'Display', entry: 'From roof', disc: 'Shutoff', fuse: 'Main fuse', shunt: 'Shunt', bus: 'Bus bars', batt: 'Batteries', inverter: 'Inverter', truck: 'Truck plug' };
+const BAY_SHORT = { pvbrk: 'PV breaker', mppt: 'Charge ctrl', conv: '48→12 V', buf: '12 V battery', dcdc: 'Truck charger', shore: 'Shore inlet', panel: 'Breaker panel', fuse12: '12 V fuses', display: 'Display', entry: 'From roof', disc: 'Shutoff', fuse: 'Main fuse', shunt: 'Shunt', bus: 'Bus bars', batt: 'Batteries', inverter: 'Inverter', truck: 'Truck plug' };
 const BAY_WIRES = { 'w-pv-down': [[2.2, 0], [2.2, 3.4]], 'w-pv-mppt': [[2.2, 3.4], [3.8, 3.4]], 'w-mppt-bus': [[3.8, 3.4], [6.2, 3.4]], 'w-batt-fuse': [[9.8, 1.5], [8.4, 1.5]],
   'w-fuse-disc': [[8.4, 1.5], [8.4, 3.0]], 'w-disc-bus': [[8.4, 3.0], [6.2, 3.0]], 'w-batt-shunt': [[9.8, 6.0], [8.4, 6.0]], 'w-shunt-bus': [[8.4, 6.0], [6.2, 6.0]],
   'w-bus-inv': [[6.2, 1.5], [3.8, 1.5]], 'w-bus-conv': [[6.2, 5.4], [3.8, 5.4]], 'w-conv-buf': [[3.8, 5.4], [2.2, 5.4], [2.2, 6.3]], 'w-buf-fuse12': [[2.2, 6.3], [2.2, 6.9], [0, 6.9]],
