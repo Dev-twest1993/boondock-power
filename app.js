@@ -256,7 +256,7 @@ const STEPS = [
   ['Wiring diagram', 'Where each part lives in the fifth wheel, wire runs, gauges and fuses.'],
   ['Cost planner', 'Paste product links, compare planned against what we actually paid.'],
 ];
-const DONE_STEPS = 2;
+const DONE_STEPS = 2; const STEP_DONE = [1, 1, 0, 1, 0];
 
 function homeView() {
   const z = sizing(); const st = z.st;
@@ -272,7 +272,7 @@ function homeView() {
     </div>
     <button class="btn ghost full" data-act="learn" style="margin:4px 0 12px">${vi('bulb', 16)} Learn the lingo</button>
     <h2>Build plan</h2>
-    <div class="card steps">${STEPS.map(([t], i) => `<div class="step"><span class="dot ${i < DONE_STEPS ? 'on' : i === DONE_STEPS ? 'now' : ''}">${i < DONE_STEPS ? '✓' : i + 1}</span><b>${t}</b></div>`).join('')}</div>`;
+    <div class="card steps">${STEPS.map(([t], i) => `<div class="step"><span class="dot ${STEP_DONE[i] ? 'on' : i === STEP_DONE.indexOf(0) ? 'now' : ''}">${STEP_DONE[i] ? '✓' : i + 1}</span><b>${t}</b></div>`).join('')}</div>`;
 }
 
 // Floor plan schematic, rear (ramp) on the left, front (pin box bedroom) on the right. 1 unit = 1 ft.
@@ -350,18 +350,222 @@ function systemView() {
 }
 
 function costsView() {
-  const z = sizing(); const parts = byKind('part');
-  const planned = [['batt', 'Batteries'], ['sun', 'Solar panels'], ['ctrl', 'Charge controller'], ['wave', 'Inverter / charger'], ['truck', 'Truck charger'], ['gauge', 'Battery monitor'], ['wire', 'Wire'], ['fuse', 'Fuses + breakers'], ['bolt', 'Mounts + misc']];
+  const D = design(); const items = buyables(D); const z = D.z;
+  const rows = items.map(it => ({ it, p: partFor(it.id) }));
+  const bought = rows.filter(r => r.p && r.p.data.bought).length;
   return head('Money', 'Costs') +
     `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b class="gt">Build budget</b><span class="num">${money(z.spent)} / ${z.planned ? money(z.planned) : '—'}</span></div>
-      <div class="seg">${planned.map(([k, n], i) => `<i title="${n}">${vi(k, 18)}</i>`).join('')}</div>
-      <p class="small dim" style="margin:10px 0 0">One block per part. Blocks light up as you buy them.</p></div>
-    ${soon('Coming in step 5', 'Paste a product link to plan a purchase, then log what you paid.')}`;
+      <div class="seg">${rows.map(({ it, p }) => `<i class="${p && p.data.bought ? 'on' : p && num(p.data.price) ? 'priced' : ''}" data-act="comp" data-id="${it.id}" title="${esc(it.name)}">${vi(it.icon, 18)}</i>`).join('')}</div>
+      <div class="legend2"><span><i class="lgsq on"></i>bought</span><span><i class="lgsq priced"></i>priced</span><span><i class="lgsq"></i>not yet</span></div></div>
+    <div class="kpis"><div><b>${bought}/${items.length}</b><span>parts bought</span></div><div><b>${z.planned ? money(z.planned - z.spent) : '—'}</b><span>left to spend</span></div></div>
+    <h2>Every part</h2>
+    <div class="card hogs">${rows.map(({ it, p }) => `<div class="mat" data-act="comp" data-id="${it.id}"><span class="micon" style="color:${LAYERS[it.layer][1]};border-color:${LAYERS[it.layer][1]}">${vi(it.icon, 20)}</span><div class="ti">${esc(it.name)}<div class="sub">${p && p.data.url ? '🔗 linked' : 'no link yet'}${p && num(p.data.price) ? ` · ${money(num(p.data.price))} × ${num(p.data.qty || 1)}` : ''}</div></div><div class="mval">${p && p.data.bought ? `<b class="okc">${money(num(p.data.paid) || num(p.data.price) * num(p.data.qty || 1))}</b>` : p && num(p.data.price) ? money(num(p.data.price) * num(p.data.qty || 1)) : '<span class="dim">+ link</span>'}</div></div>`).join('')}</div>
+    <p class="small dim" style="margin:8px 4px">Tap any part to add a product link and price. The same parts appear on the Wiring diagram.</p>`;
+}
+
+// ---------- wiring: the full buildout drawn on the floor plan ----------
+// Coordinates are in feet on the floor plan: x = 0 at the rear ramp to 42 at the front cap; y = 0 on the off-door side to 8.5 on the door side.
+// The equipment bay is the front pass-through basement under the bedroom. Locations marked "confirm" need a look at the real coach.
+const AWG = [['14', 2.525, 20], ['12', 1.588, 25], ['10', 0.999, 35], ['8', 0.628, 50], ['6', 0.395, 65], ['4', 0.249, 85], ['2', 0.156, 115], ['1', 0.124, 130], ['1/0', 0.0983, 150], ['2/0', 0.0779, 175], ['3/0', 0.0618, 200], ['4/0', 0.049, 230]];
+// Smallest wire that carries 125% of the current and loses no more than dropPct of the voltage over the round trip.
+function pickAwg(amps, oneWayFt, volts, dropPct = 3) {
+  for (const [g, ohm, amp] of AWG) if (amp >= amps * 1.25 && (amps * 2 * oneWayFt * ohm / 1000) / volts * 100 <= dropPct) return g;
+  return '4/0';
+}
+const STD_FUSE = [10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 100, 125, 150, 175, 200, 225, 250, 300, 350, 400];
+const fuseFor = a => STD_FUSE.find(f => f >= a * 1.25) || 400;
+const LAYERS = { pv: ['Solar', '#FFC83D'], dc48: ['48 V battery', '#FF4D5E'], dc12: ['12 V house', '#FF9F43'], ac: ['120 V outlets', '#00E5FF'], data: ['Monitor', '#FF5FD2'] };
+
+function design() {
+  const z = sizing(); const panels = z.panels;
+  const invA = Math.ceil(z.invW / 44 / 0.9);            // inverter's battery-side current at low battery voltage
+  const battA = invA + z.mpptA * 0 + 30;                  // main battery cable: inverter plus 12 V converter and charger headroom
+  const classT = fuseFor(battA);
+  const strings = Math.ceil(panels / 2), pvA = strings * 11, pvV = 82; // two 400 W panels per series string (~82 V), ~11 A each
+  const pvBreaker = fuseFor(pvA * 1.25);
+  const mpptFuse = fuseFor(z.mpptA);
+  // Panel layout: 5.6 ft × 3.7 ft panels, two across the roof, skipping the AC units (at 21 ft and 37.5 ft) and vents.
+  const slots = [1, 6.9, 12.8, 24, 29.9, 0, 0].filter(Boolean);
+  const panelRects = []; for (let i = 0; i < panels; i++) { const col = Math.floor(i / 2), row = i % 2; const x = slots[col] ?? (1 + col * 5.9); panelRects.push([x, row ? 4.55 : 0.6, 5.6, 3.6]); }
+  const C2 = {
+    panels: { name: 'Solar panels', icon: 'sun', layer: 'pv', x: panelRects[0] ? panelRects[0][0] + 2.8 : 4, y: 4.25, qty: panels, buy: true, where: 'Roof, over the garage and living area, clear of the AC units and vents.',
+      what: `${panels} rigid panels, ${z.panelW} watts each (${watts(z.solarW)} total), mounted flat on the roof.`, does: 'Turn sunlight into electricity to refill the batteries.', why: 'This is your only free, quiet way to recharge while boondocking.', spec: `${z.panelW} W each · about 5.6 × 3.7 ft · wired in pairs (2 in series × ${strings} strings)`, tip: 'solar' },
+    entry: { name: 'Roof entry box', icon: 'plug', layer: 'pv', x: 31.5, y: 0.9, qty: 1, buy: true, where: 'Roof, above the bathroom wardrobe wall. Factory solar prep usually lands near here (confirm).',
+      what: 'A weatherproof box where the solar wires go through the roof.', does: 'Seals the roof hole and joins the panel wires into one pair heading down.', why: 'Keeps rain out and gives a single, tidy path into the coach.', spec: 'Cable entry gland + MC4 branch connectors', tip: 'solar' },
+    pvbrk: { name: 'Solar breaker', icon: 'fuse', layer: 'pv', x: 34.6, y: 5.0, qty: 1, buy: true, where: 'Equipment bay, next to the charge controller.',
+      what: `A ${pvBreaker} amp DC breaker on the solar wires.`, does: 'Lets you switch the panels off, and trips if something shorts.', why: 'Panels make power whenever the sun is out, so you need a safe off switch to work on the system.', spec: `${pvBreaker} A DC breaker, rated 150 V+`, tip: 'amp' },
+    mppt: { name: 'Charge controller', icon: 'ctrl', layer: 'pv', x: 34.6, y: 3.5, qty: 1, buy: true, where: 'Equipment bay wall, with space around it for cooling.',
+      what: `A ${z.mpptA} amp MPPT solar charge controller.`, does: 'Takes the high-voltage solar power and charges the 48 V batteries at the right rate.', why: 'Without it, panels could overcharge and ruin the batteries.', spec: `${z.mpptA} A output · 150 V solar input · 48 V battery`, tip: 'controller' },
+    inverter: { name: 'Inverter / charger', icon: 'wave', layer: 'ac', x: 34.6, y: 1.9, qty: 1, buy: true, where: 'Equipment bay, close to the batteries (short, thick cables).',
+      what: `A ${watts(z.invW)} split-phase inverter/charger that runs both sides of your 50 amp panel.`, does: 'Turns battery power into 120 V for outlets and the fridge. On shore power it passes campground power through and charges the batteries.', why: 'Your residential fridge, microwave and outlets all need 120 V.', spec: `${watts(z.invW)} · 48 V in · 120/240 V split-phase out · built-in transfer switch`, tip: 'inverter' },
+    bus: { name: 'Bus bars', icon: 'bolt', layer: 'dc48', x: 36.0, y: 4.25, qty: 2, buy: true, where: 'Equipment bay, between the batteries and the other gear.',
+      what: 'Two solid copper bars, one positive and one negative.', does: 'A central hub where every 48 V cable connects.', why: 'Stacking cables on battery posts is unsafe. Bus bars keep it neat and tight.', spec: '250 A+ rated, with cover', tip: 'amp' },
+    fuse: { name: 'Main battery fuse', icon: 'fuse', layer: 'dc48', x: 37.4, y: 2.0, qty: 1, buy: true, where: 'Equipment bay, within inches of the battery positive.',
+      what: `A ${classT} amp Class T fuse.`, does: 'Instantly cuts power if a cable shorts.', why: 'Lithium batteries can dump huge current into a short. This fuse is what prevents a fire.', spec: `${classT} A Class T fuse + holder`, tip: 'amp' },
+    disc: { name: 'Battery shutoff', icon: 'gauge', layer: 'dc48', x: 37.4, y: 3.5, qty: 1, buy: true, where: 'Equipment bay, reachable from the open door.',
+      what: 'A big red rotary switch.', does: 'Disconnects the batteries from everything with one turn.', why: 'For storage, emergencies, and working on the system safely.', spec: `${fuseFor(battA)} A+ continuous, 48 V rated`, tip: 'battery' },
+    shunt: { name: 'Battery monitor shunt', icon: 'gauge', layer: 'data', x: 37.4, y: 5.0, qty: 1, buy: true, where: 'Equipment bay, on the battery negative cable.',
+      what: 'A small sensor all negative current flows through.', does: 'Measures exactly how much power goes in and out of the batteries.', why: 'This is the "fuel gauge" that tells you your real battery percentage. Later it can feed this app live.', spec: '500 A shunt with display or Bluetooth', tip: 'battery' },
+    batt: { name: 'Battery bank', icon: 'batt', layer: 'dc48', x: 39.8, y: 4.25, qty: z.battModules, buy: true, where: 'Front of the equipment bay, over the axles\' front edge. Strap it down. This is the heaviest part.',
+      what: `${z.battModules} lithium (LiFePO4) batteries, 48 V 100 Ah each (${kwh(z.battWh)} total).`, does: 'Stores energy for nights, cloudy days and running the fridge.', why: 'Every other part either fills or drains this tank.', spec: `${z.battModules} × 48 V 100 Ah · ~${z.battModules * 95} lb total · rack-mount style`, tip: 'lithium' },
+    conv: { name: '48→12 V converter', icon: 'ctrl', layer: 'dc12', x: 34.6, y: 6.5, qty: 1, buy: true, where: 'Equipment bay.',
+      what: 'A DC-DC converter that turns 48 V into 12 V.', does: 'Feeds the RV’s factory 12 V system: lights, water pump, fans, slides and leveling.', why: 'Your RV was built for 12 V. This replaces the old converter’s job.', spec: '48 V in → 12 V out, 30 A+', tip: 'v12' },
+    buf: { name: '12 V backup battery', icon: 'batt', layer: 'dc12', x: 37.4, y: 6.5, qty: 1, buy: true, where: 'Equipment bay.',
+      what: 'One small 12 V lithium battery.', does: 'Supplies the big bursts the hydraulic slides and leveling jacks need.', why: 'Slides can pull 100+ amps for a few seconds. The converter alone can’t, so this battery covers the burst.', spec: '12 V 50–100 Ah lithium', tip: 'v12' },
+    dcdc: { name: 'Truck charger', icon: 'truck', layer: 'dc12', x: 36.0, y: 6.9, qty: 1, buy: true, where: 'Equipment bay, wired to a plug at the pin box.',
+      what: 'A DC-DC charger fed by the truck.', does: 'Charges the RV batteries from the truck’s alternator while you drive.', why: 'Travel days become charging days, which helps after cloudy stretches.', spec: '12 V in (40 A) → 48 V out', tip: 'dcdc' },
+    truck: { name: 'Truck plug', icon: 'plug', layer: 'dc12', x: 42.6, y: 4.25, qty: 1, buy: true, where: 'Front cap / pin box, plus a matching plug run in the truck bed.',
+      what: 'A heavy-duty plug (Anderson style) and cable from the truck battery.', does: 'Carries truck power back to the truck charger.', why: 'The standard 7-pin trailer plug wire is too thin for real charging.', spec: '175 A Anderson connector + 4 AWG in truck', tip: 'dcdc' },
+    shore: { name: 'Shore power inlet', icon: 'plug', layer: 'ac', x: 33.2, y: 0, qty: 1, buy: false, where: 'Existing 50 A inlet / cord on the outside wall (confirm location).',
+      what: 'Where the campground cord connects. You already have this.', does: 'Brings campground power in.', why: 'It now runs through the inverter/charger so campgrounds also charge the batteries.', spec: 'Existing 50 A', tip: 'shore' },
+    panel: { name: 'Main breaker panel', icon: 'fuse', layer: 'ac', x: 30.0, y: 7.8, qty: 1, buy: false, where: 'Existing panel. Shown near the hallway; confirm where yours is.',
+      what: 'The RV’s existing 120 V breaker box. You already have this.', does: 'Sends power to every outlet and appliance.', why: 'The inverter feeds this panel, so all your outlets work off-grid.', spec: 'Existing 50 A panel', tip: 'v120' },
+    fuse12: { name: '12 V fuse panel', icon: 'fuse', layer: 'dc12', x: 31.4, y: 7.8, qty: 1, buy: false, where: 'Existing, usually beside the breaker panel (confirm).',
+      what: 'The RV’s existing 12 V fuse block. You already have this.', does: 'Feeds lights, pump, fans and slides.', why: 'The new 48→12 V converter feeds it instead of the old converter.', spec: 'Existing', tip: 'v12' },
+    display: { name: 'Monitor display', icon: 'gauge', layer: 'data', x: 26.0, y: 7.8, qty: 1, buy: true, where: 'Kitchen wall by the entry door, where you’ll see it every day.',
+      what: 'A small screen showing battery %, solar coming in and power going out.', does: 'Your at-a-glance dashboard inside the RV.', why: 'So you know when to cut back before the batteries run low.', spec: 'Pairs with the shunt / system (or use your phone over Bluetooth)', tip: 'battery' },
+  };
+  // Wire runs. rise = feet of vertical run not visible from above (roof down into the bay, or up into the coach).
+  const W = (id, layer, from, to, pts, amps, volts, rise, label, fixed) => {
+    const all = [[C2[from].x, C2[from].y], ...pts, [C2[to].x, C2[to].y]];
+    let run = rise; for (let i = 1; i < all.length; i++) run += Math.hypot(all[i][0] - all[i - 1][0], all[i][1] - all[i - 1][1]);
+    const awg = fixed || pickAwg(amps, run, volts);
+    return { id, layer, from, to, pts: all, amps, volts, len: Math.ceil(run * 1.15), awg, label };
+  };
+  const firstPanel = panelRects[0] ? [panelRects[0][0], 4.25] : [4, 4.25];
+  const wires = [
+    W('w-pv-roof', 'pv', 'panels', 'entry', [[firstPanel[0] + 2.8, 4.25], [31.5, 4.25]], pvA, pvV, 0, 'Panel strings to roof box (PV wire, along the roof)', '10'),
+    W('w-pv-down', 'pv', 'entry', 'pvbrk', [[33.6, 0.9], [33.6, 5.0]], pvA, pvV, 9, 'Roof box down the wardrobe wall to the solar breaker'),
+    W('w-pv-mppt', 'pv', 'pvbrk', 'mppt', [], pvA, pvV, 0.5, 'Solar breaker to charge controller'),
+    W('w-mppt-bus', 'dc48', 'mppt', 'bus', [[36.0, 3.5]], z.mpptA, 48, 0.5, `Charge controller to bus bars (${mpptFuse} A fuse)`),
+    W('w-batt-fuse', 'dc48', 'batt', 'fuse', [[39.8, 2.0]], battA, 48, 0.5, 'Battery positive to main fuse'),
+    W('w-fuse-disc', 'dc48', 'fuse', 'disc', [], battA, 48, 0.3, 'Main fuse to shutoff switch'),
+    W('w-disc-bus', 'dc48', 'disc', 'bus', [[36.6, 3.5]], battA, 48, 0.3, 'Shutoff switch to positive bus'),
+    W('w-batt-shunt', 'dc48', 'batt', 'shunt', [[38.6, 5.0]], battA, 48, 0.3, 'Battery negative through the monitor shunt'),
+    W('w-shunt-bus', 'dc48', 'shunt', 'bus', [[36.6, 5.0]], battA, 48, 0.3, 'Shunt to negative bus'),
+    W('w-bus-inv', 'dc48', 'bus', 'inverter', [[36.0, 1.9]], invA, 48, 0.5, 'Bus bars to inverter/charger'),
+    W('w-bus-conv', 'dc48', 'bus', 'conv', [[35.3, 4.6], [35.3, 6.5]], 10, 48, 0.5, '48 V to the 12 V converter (fused)'),
+    W('w-conv-buf', 'dc12', 'conv', 'buf', [[35.2, 7.4], [37.4, 7.4]], 30, 12, 0.3, 'Converter to 12 V backup battery'),
+    W('w-buf-fuse12', 'dc12', 'buf', 'fuse12', [[37.4, 8.2], [31.4, 8.2]], 30, 12, 4, '12 V battery up to the RV’s 12 V fuse panel'),
+    W('w-truck-dcdc', 'dc12', 'truck', 'dcdc', [[41.6, 7.6], [36.0, 7.6]], 40, 12, 2, 'Pin box plug to truck charger'),
+    W('w-dcdc-bus', 'dc48', 'dcdc', 'bus', [], 12, 48, 0.3, 'Truck charger output to bus bars'),
+    W('w-shore-inv', 'ac', 'shore', 'inverter', [[33.2, 1.9]], 50, 120, 2, 'Shore inlet to inverter AC-in (50 A, 4-wire)', '6'),
+    W('w-inv-panel', 'ac', 'inverter', 'panel', [[33.8, 1.9], [33.8, 8.0], [30.0, 8.0]], 50, 120, 4, 'Inverter AC-out to main breaker panel (50 A, 4-wire)', '6'),
+    W('w-data', 'data', 'shunt', 'display', [[37.4, 8.4], [26.0, 8.4]], 0, 12, 4, 'Monitor data cable to the display', 'Cat5'),
+  ];
+  // Shopping list for wire: totals per gauge and type, both colors (red + black, or 4-wire for AC).
+  const wireBuy = {};
+  wires.forEach(w => { const k = w.layer === 'ac' ? 'ac-6' : w.layer === 'pv' ? 'pv-' + w.awg : w.layer === 'data' ? 'data' : 'dc-' + w.awg; (wireBuy[k] = wireBuy[k] || { len: 0, runs: [] }).len += w.len; wireBuy[k].runs.push(w.id); });
+  const wireItems = Object.entries(wireBuy).map(([k, v]) => {
+    const [kind, g] = k.split('-');
+    const name = kind === 'ac' ? '6 AWG 4-wire AC cable' : kind === 'pv' ? `${g} AWG solar (PV) wire` : kind === 'data' ? 'Monitor data cable' : `${g} AWG battery cable`;
+    const buyLen = kind === 'ac' || kind === 'data' ? Math.ceil(v.len / 5) * 5 : Math.ceil(v.len / 5) * 5;
+    return { id: 'wire-' + k, name, icon: 'wire', layer: kind === 'dc' ? 'dc48' : kind, buy: true, qty: 1, isWire: true,
+      what: kind === 'data' ? `About ${buyLen} ft of network cable.` : kind === 'ac' ? `About ${buyLen} ft of 6/3 cable with ground.` : `About ${buyLen} ft each of red (+) and black (−)${kind === 'pv' ? ' outdoor-rated PV wire' : ' fine-strand welding/battery cable'}.`,
+      does: kind === 'data' ? 'Connects the monitor to its display.' : 'Carries power between parts.', why: kind === 'dc' ? `Sized so it stays cool and loses under 3% of its power. Thinner wire would get hot. ${g === '2/0' || g === '1/0' || g === '4/0' || g === '3/0' ? `"${g}" is said "${g[0]} aught". Bigger aught = thicker.` : 'Smaller AWG number = thicker wire.'}` : kind === 'ac' ? 'Code-sized for a 50 A circuit.' : kind === 'pv' ? 'Sunlight-proof insulation, sized for the panel current.' : 'Data only, no power.',
+      spec: `${buyLen} ft${kind === 'dc' || kind === 'pv' ? ' per color' : ''} · runs: ${v.runs.length}`, tip: kind === 'dc' ? 'amp' : kind === 'ac' ? 'v120' : 'solar', where: 'See highlighted runs on the diagram.', runs: v.runs };
+  });
+  return { z, comps: C2, wires, wireItems, panelRects, classT, pvBreaker, mpptFuse, invA, battA };
+}
+const buyables = D => [...Object.entries(D.comps).filter(([, c]) => c.buy).map(([id, c]) => ({ id, ...c })), ...D.wireItems];
+const partFor = id => byKind('part').find(p => p.data.comp === id);
+
+function planBase() {
+  const room = (x, w, label, fill = '#08141F') => `<rect x="${x}" y="0" width="${w}" height="8.5" fill="${fill}" stroke="#00E5FF" stroke-opacity=".4" stroke-width=".06"/><text x="${x + w / 2}" y="9.9" class="fs" opacity=".7">${label}</text>`;
+  const slide = (x, w, top) => `<rect x="${x}" y="${top ? -2 : 8.5}" width="${w}" height="2" fill="#0B1C2A" stroke="#00E5FF" stroke-opacity=".25" stroke-width=".06" stroke-dasharray=".3 .2"/>`;
+  const ac = x => `<rect x="${x - 1.2}" y="1" width="2.4" height="2.4" rx=".2" fill="none" stroke="#7FA3B5" stroke-width=".08"/><text x="${x}" y="2.45" class="fs">AC</text>`;
+  let ruler = ''; for (let f = 0; f <= 42; f += 6) ruler += `<line x1="${f}" x2="${f}" y1="12.6" y2="13" stroke="#4F7184" stroke-width=".06"/><text x="${f}" y="13.8" class="fs" style="font-size:.6px">${f} ft</text>`;
+  return `${room(0, 12, 'GARAGE', '#060F18')}${room(12, 3, 'HALF BATH')}${room(15, 13, 'LIVING + KITCHEN')}${room(28, 5, 'BATH')}${room(33, 9, 'BEDROOM')}
+    ${slide(17, 10, true)}${slide(17.5, 6, false)}${slide(35, 6, true)}${ac(21)}${ac(37.5)}
+    <path d="M42 0 L43.4 1.2 L43.4 7.3 L42 8.5" fill="#08141F" stroke="#00E5FF" stroke-opacity=".4" stroke-width=".06"/>
+    <rect x="-1" y="0" width="1" height="8.5" fill="#00E5FF" fill-opacity=".18"/>
+    <line x1="0" x2="42" y1="12.8" y2="12.8" stroke="#4F7184" stroke-width=".06"/>${ruler}`;
+}
+
+function wiringSVG(D) {
+  const on = S.layers || (S.layers = new Set(Object.keys(LAYERS)));
+  const sel = S.selWire; const bay = S.wz === 'bay';
+  let svg = planBase();
+  // equipment bay (below the bedroom floor)
+  svg += `<rect x="33.4" y="0.9" width="8.3" height="7" rx=".2" fill="rgba(255,200,61,.05)" stroke="#FFC83D" stroke-width=".08" stroke-dasharray=".35 .25"/><text x="37.55" y="0.7" class="fs" style="fill:#FFC83D;font-size:.55px">EQUIPMENT BAY · FRONT BASEMENT (BELOW FLOOR)</text>`;
+  if (on.has('pv')) svg += D.panelRects.map(([x, y, w, h], i) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx=".12" fill="rgba(255,200,61,.12)" stroke="#FFC83D" stroke-width=".08" data-act="comp" data-id="panels" style="cursor:pointer"/><path d="M${x + w / 3} ${y}v${h}M${x + 2 * w / 3} ${y}v${h}M${x} ${y + h / 2}h${w}" stroke="#FFC83D" stroke-opacity=".35" stroke-width=".04"/>`).join('');
+  D.wires.filter(w => on.has(w.layer)).forEach(w => {
+    const col = LAYERS[w.layer][1], d = 'M' + w.pts.map(p => p.join(' ')).join(' L'), hi = sel && (sel === w.id || (D.wireItems.find(i => i.id === sel) || {}).runs?.includes(w.id));
+    svg += `<path d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .15 : .25}" stroke-width="${hi ? .5 : .3}"/><path class="flow" d="${d}" fill="none" stroke="${col}" stroke-opacity="${sel && !hi ? .3 : 1}" stroke-width="${hi ? .2 : .1}" style="stroke-dasharray:.35 .3;filter:drop-shadow(0 0 .15px ${col})"/>`;
+    svg += `<path d="${d}" fill="none" stroke="transparent" stroke-width="1" data-act="wire" data-id="${w.id}" style="cursor:pointer"/>`;
+    if (!bay || w.pts.every(p => p[0] > 32)) { const m = w.pts[Math.floor(w.pts.length / 2)], p0 = w.pts[Math.max(0, Math.floor(w.pts.length / 2) - 1)]; const mx = (m[0] + p0[0]) / 2, my = (m[1] + p0[1]) / 2;
+      if (w.len > 6 || bay) svg += `<g data-act="wire" data-id="${w.id}" style="cursor:pointer"><rect x="${mx - 1.1}" y="${my - .32}" width="2.2" height=".64" rx=".12" fill="#05080D" stroke="${col}" stroke-width=".04"/><text x="${mx}" y="${my + .17}" class="wl" style="fill:${col}">${w.awg}${/^\d|\//.test(w.awg) ? 'ga' : ''} · ${w.len}′</text></g>`; }
+  });
+  Object.entries(D.comps).filter(([, c]) => on.has(c.layer) || c.layer === 'dc48' && on.has('dc48')).forEach(([id, c]) => {
+    if (id === 'panels') return;
+    const col = LAYERS[c.layer][1], r = bay ? .5 : .62, owned = !c.buy, p = partFor(id), bought = p && p.data.bought;
+    svg += `<g data-act="comp" data-id="${id}" style="cursor:pointer"><circle cx="${c.x}" cy="${c.y}" r="${r}" fill="#07121C" stroke="${col}" stroke-width=".08" ${owned ? 'stroke-dasharray=".18 .12"' : ''} style="filter:drop-shadow(0 0 .2px ${col})"/>${viG(c.icon, c.x, c.y, r * 1.1, col)}${bought ? `<circle cx="${c.x + r * .75}" cy="${c.y - r * .75}" r=".2" fill="#39FF88"/>` : ''}${bay ? `<text x="${c.x}" y="${c.y + r + .45}" class="cl">${esc(c.name)}</text>` : ''}</g>`;
+  });
+  if (on.has('dc48')) svg += `<rect x="38.5" y="1.4" width="2.6" height="5.7" rx=".15" fill="none" stroke="#39FF88" stroke-opacity=".6" stroke-width=".06"/>` + Array.from({ length: Math.min(D.z.battModules, 10) }, (_, i) => `<rect x="${38.65 + (i % 2) * 1.25}" y="${1.55 + Math.floor(i / 2) * 1.1}" width="1.1" height=".9" rx=".08" fill="rgba(57,255,136,.08)" stroke="#39FF88" stroke-opacity=".35" stroke-width=".04" pointer-events="none"/>`).join('');
+  const vb = bay ? '32.4 -0.6 11.6 9.6' : '-1.6 -2.6 45.6 17';
+  return `<svg viewBox="${vb}" class="wiremap ${bay ? 'bay' : ''}" role="img" aria-label="Wiring diagram">${svg}</svg>`;
+}
+
+const BUILD = [
+  ['batt', 'Mount the battery bank', 'Strap the batteries in the front of the equipment bay. Leave a few inches of air around them.', ['batt']],
+  ['fuse', 'Build the safety chain', 'Battery positive to the main fuse, then the shutoff switch, then the positive bus bar. Battery negative goes through the shunt to the negative bus. Leave the shutoff OFF.', ['fuse', 'disc', 'shunt', 'bus']],
+  ['wave', 'Install the inverter/charger', 'Mount it close to the batteries. Connect short, thick cables to the bus bars.', ['inverter']],
+  ['plug', 'Re-route shore power', 'Have a licensed electrician run the 50 A inlet into the inverter and the inverter out to your breaker panel.', ['shore', 'panel']],
+  ['ctrl', 'Feed the 12 V side', 'Install the 48→12 V converter and the small 12 V battery, then connect to the RV’s 12 V fuse panel. Unplug the old converter.', ['conv', 'buf', 'fuse12']],
+  ['sun', 'Mount the panels', 'Mount the panels on the roof, then wire them in pairs. Seal every screw with self-leveling lap sealant.', ['panels']],
+  ['wire', 'Bring solar down', 'Use the roof entry box, run the wire down the wardrobe wall to the solar breaker, then on to the charge controller.', ['entry', 'pvbrk', 'mppt']],
+  ['truck', 'Add truck charging', 'Run a heavy cable from the truck battery to a plug at the pin box, then to the truck charger.', ['truck', 'dcdc']],
+  ['gauge', 'Monitor and test', 'Mount the display. Turn on the shutoff and check every connection for heat after an hour of load.', ['display']],
+];
+
+function wiringView() {
+  const D = design(); const on = S.layers || (S.layers = new Set(Object.keys(LAYERS)));
+  const items = buyables(D);
+  const planned = items.reduce((s, it) => { const p = partFor(it.id); return s + (p ? num(p.data.price) * num(p.data.qty || 1) : 0); }, 0);
+  const priced = items.filter(it => { const p = partFor(it.id); return p && num(p.data.price); }).length;
+  return head('How it connects', 'Wiring', `<button class="btn ghost sm" data-act="wz">${S.wz === 'bay' ? 'Whole RV' : 'Zoom bay'}</button>`) +
+    `<div class="chips" style="margin-top:12px">${Object.entries(LAYERS).map(([k, [n, col]]) => `<button class="chip lay ${on.has(k) ? 'on' : ''}" data-act="layer" data-v="${k}" style="--lc:${col}"><i></i>${n}</button>`).join('')}</div>
+    <div class="card mapcard"><div class="mapwrap">${wiringSVG(D)}</div>
+      <div class="legend2" style="margin:8px 2px 0"><span>Tap any part or wire</span><span>◌ dashed = already in your RV</span><span>${S.wz === 'bay' ? '' : 'Labels: wire size · length'}</span></div></div>
+    <h2>Materials · ${items.length} items</h2>
+    <div class="kpis"><div><b>${priced}/${items.length}</b><span>priced</span></div><div><b>${planned ? money(planned) : '—'}</b><span>planned cost</span></div></div>
+    <div class="card hogs" style="margin-top:10px">${items.map(it => { const p = partFor(it.id); const col = LAYERS[it.layer][1];
+      return `<div class="mat" data-act="comp" data-id="${it.id}"><span class="micon" style="color:${col};border-color:${col}">${vi(it.icon, 20)}</span><div class="ti">${esc(it.name)}<div class="sub">${esc(it.spec)}</div></div><div class="mval">${p && p.data.bought ? '<b class="okc">✓ bought</b>' : p && num(p.data.price) ? money(num(p.data.price) * num(p.data.qty || 1)) : p && p.data.url ? '<span class="dim">linked</span>' : '<span class="dim">+ link</span>'}</div></div>`; }).join('')}</div>
+    <h2>Build steps</h2>
+    <div class="card">${BUILD.map(([icon, t, d, ids], i) => `<div class="bstep"><span class="bnum">${i + 1}</span><div><b>${vi(icon, 16)} ${t}</b><p>${d}</p><div class="chips2">${ids.map(id => `<span class="mini" data-act="comp" data-id="${id}">${esc(D.comps[id].name)}</span>`).join('')}</div></div></div>`).join('')}</div>
+    <div class="card warnbox"><b>Safety first.</b> 48 V and lithium are safe when fused correctly and dangerous when they're not. Have an RV electrician check your work before you turn on the shutoff, and hire one for the 120 V shore power wiring.</div>`;
+}
+
+function openComp(id) {
+  const D = design(); const it = buyables(D).find(x => x.id === id) || (D.comps[id] && { id, ...D.comps[id] }); if (!it) return;
+  const col = LAYERS[it.layer][1]; const p = partFor(id); const pd = p ? p.data : {};
+  const wires = D.wires.filter(w => w.from === id || w.to === id || (it.runs || []).includes(w.id));
+  S.selWire = it.isWire ? id : null;
+  openSheet(`<div class="sheethead"><span style="display:flex;align-items:center;gap:10px"><span class="micon" style="color:${col};border-color:${col}">${vi(it.icon, 22)}</span><b>${esc(it.name)}</b></span><button type="button" class="btn ghost sm" data-act="closecomp">Back to diagram</button></div>
+    <div class="qa"><div><span>${vi('bulb', 14)} What it is</span><p>${esc(it.what)}</p></div><div><span>${vi('bolt', 14)} What it does</span><p>${esc(it.does)}</p></div><div><span>${vi('gauge', 14)} Why you need it</span><p>${esc(it.why)}</p></div><div><span>${vi('house', 14)} Where it goes</span><p>${esc(it.where)}</p></div></div>
+    <div class="chips2" style="margin:10px 0"><span class="mini">${esc(it.spec)}</span>${it.tip ? `<span class="mini" data-act="explain" data-k="${it.tip}">? ${esc(GLOSS[it.tip][0])}</span>` : ''}</div>
+    ${wires.length ? `<h2>Connections</h2><div class="card flush">${wires.map(w => `<div class="row"><span style="width:10px;height:10px;border-radius:2px;background:${LAYERS[w.layer][1]};flex:none"></span><div class="ti" style="font-size:14px">${esc(w.label)}</div><div class="num">${w.awg}${/^\d|\//.test(w.awg) ? ' AWG' : ''} · ${w.len} ft</div></div>`).join('')}</div>` : ''}
+    ${it.buy ? `<h2>Track this part</h2><form id="partForm" data-id="${id}">
+      <label>Product link<input id="p_url" type="url" inputmode="url" placeholder="Paste a link from Amazon, a store, etc." value="${esc(pd.url)}"></label>
+      ${pd.url ? `<p class="small" style="margin:-6px 0 12px"><a href="${esc(pd.url)}" target="_blank" rel="noopener">Open link ↗</a></p>` : ''}
+      <div class="two"><label>Price each ($)<input id="p_price" inputmode="decimal" value="${esc(pd.price)}"></label><label>How many<input id="p_qty" inputmode="numeric" value="${esc(pd.qty || it.qty || 1)}"></label></div>
+      <label class="toggle"><input type="checkbox" id="p_bought"${pd.bought ? ' checked' : ''}> Bought it</label>
+      <label>What I actually paid ($, total)<input id="p_paid" inputmode="decimal" value="${esc(pd.paid)}"></label>
+      <button class="btn full">Save</button></form>
+      <p class="small dim" style="margin:8px 2px 0">For now, type the price from the listing. Pulling it in automatically from the link comes with the Costs step.</p>` : `<p class="small muted">You already have this. Nothing to buy.</p>`}`);
+  render(); // highlight wires behind the sheet
+}
+function savePart(form) {
+  const id = form.dataset.id; const v = k => $(k).value.trim(); const p = partFor(id);
+  const data = { comp: id, url: v('p_url'), price: num(v('p_price')), qty: num(v('p_qty')) || 1, bought: $('p_bought').checked, paid: num(v('p_paid')) };
+  const D = design(); const it = buyables(D).find(x => x.id === id);
+  if (p) upd(p.id, { title: it ? it.name : p.title, data }); else add('part', it ? it.name : id, data);
+  toast('Saved'); S.selWire = null; closeSheet(); render();
 }
 
 const VIEWS = {
   home: homeView, rig: rigView, loads: loadsView, system: systemView, learn: learnView,
-  wiring: () => head('How it connects', 'Wiring') + soon('Coming in step 4', 'The full buildout drawn on your floor plan: equipment locations, wire runs, gauges, fuses and breakers.'),
+  wiring: wiringView,
   costs: costsView,
   settings: () => head('Settings', 'Account', `<button class="btn ghost sm" data-act="tab" data-v="home">Done</button>`) +
     `<div class="card flush"><div class="row"><div class="ti">Signed in as<div class="sub">${esc(S.user ? S.user.email : 'This device only')}</div></div>${sb ? '<button class="btn ghost sm" data-act="signout">Sign out</button>' : ''}</div>
@@ -428,10 +632,15 @@ document.addEventListener('click', e => {
   switch (d.act) {
     case 'tab': S.tab = d.v; S.view = null; lsSet('bp-tab', d.v); render(); $('app').scrollTop = 0; break;
     case 'settings': S.view = 'settings'; render(); break;
+    case 'comp': openComp(d.id); return;
+    case 'wire': { const D = design(); const w = D.wires.find(x => x.id === d.id); if (!w) return; const gi = D.wireItems.find(i => i.runs.includes(w.id)); if (gi) openComp(gi.id); return; }
+    case 'closecomp': S.selWire = null; closeSheet(); render(); break;
+    case 'layer': { const L = S.layers || (S.layers = new Set(Object.keys(LAYERS))); L.has(d.v) ? L.delete(d.v) : L.add(d.v); render(); break; }
+    case 'wz': S.wz = S.wz === 'bay' ? 'full' : 'bay'; render(); break;
     case 'opencat': S.openCat = S.openCat === d.v ? null : d.v; render(); break;
     case 'learn': S.view = 'learn'; render(); $('app').scrollTop = 0; break;
     case 'explain': e.stopPropagation(); openExplain(d.k); return;
-    case 'closesheet': closeSheet(); break;
+    case 'closesheet': S.selWire = null; closeSheet(); render(); break;
     case 'loadform': openLoadForm(d.id); break;
     case 'loaddel': { const l = S.items.get(d.id); closeSheet(); if (l) { delMany([l.id]); toast(`${l.title} removed`); } break; }
     case 'clearsamples': { const ids = byKind('load').filter(l => l.data.src === 'sample').map(l => l.id); if (confirm(`Remove all ${ids.length} sample devices?`)) delMany(ids); break; }
@@ -444,6 +653,7 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'loadForm') return saveLoad(e.target);
+  if (e.target.id === 'partForm') return savePart(e.target);
   if (e.target.id === 'setForm') { const s = byKind('settings')[0]; const v = k => num($(k).value); if (s) upd(s.id, { data: { tripDays: v('s_trip') || 5, reserveDays: v('s_res') || 1.5, roofMaxW: v('s_roof') || 2400, panelW: v('s_panel') || 400 } }); toast('Settings saved'); return; }
   if (e.target.id === 'loginForm') {
     const email = $('lemail').value.trim(), password = $('lpass').value;
